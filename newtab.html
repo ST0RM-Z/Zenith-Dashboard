@@ -3,166 +3,281 @@
 <head>
   <meta charset="UTF-8">
   <meta name="theme-color" id="theme-color-meta" content="#121212">
-  <title>New Tab Workspace</title>
+  <title>New Tab</title>
   <link rel="stylesheet" href="styles.css">
-  <!-- PREVENT FLASHLIGHT: Set instant background state -->
-  <style>
-    body {
-      background-color: #121212;
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
-    }
-  </style>
+  <!-- Paint a dark background instantly so there is never a white flash before styles/wallpaper load -->
+  <style>html { background-color: #0f1116; }</style>
 </head>
-<body style="background-color: #121212; margin: 0; overflow: hidden;">
+<body>
 
   <!-- Wallpaper sits on its own layer and only fades in once the image is decoded (no old->new flash) -->
   <div id="wallpaper-layer" aria-hidden="true"></div>
 
-  <!-- Global App Settings Modal -->
-  <div id="global-settings-modal" class="modal">
-    <div class="modal-content">
-      <h3>Global Settings</h3>
-      
-      <label>Workspace Emoji / Icon</label>
-      <input type="text" id="settings-workspace-icon" placeholder="e.g., 🎯">
-      
-      <label>Workspace Name</label>
-      <input type="text" id="settings-workspace-name" placeholder="e.g., My Workspace">
-      
-      <label>Theme & Menubar Color</label>
-      <input type="color" id="menu-bg-color" title="Change Theme Color" style="width: 100%; height: 40px;">
-      
-      <label class="btn-menu file-label" style="text-align: center; margin-top: 10px;">
-        🖼️ Upload Background Wallpaper
-        <input type="file" id="wallpaper-upload" accept="image/*" style="display:none;">
-      </label>
-      <button type="button" id="btn-remove-wallpaper" class="btn-menu" style="display: none;">↺ Use Default Wallpaper</button>
+  <div class="app-shell" id="app-shell">
 
-      <hr style="border-color: #333; width: 100%; margin: 15px 0;">
-      
-      <h4 style="margin: 0 0 10px 0; color: #ccc;">Data Management</h4>
-      <div style="display: flex; gap: 10px; margin-bottom: 10px;">
-        <button id="btn-export-data" class="btn-primary" style="flex: 1; background: #34c759;">📥 Export Backup</button>
-        <label class="btn-primary" style="flex: 1; text-align: center; cursor: pointer; background: #ff9500;">
-          📤 Import Backup
-          <input type="file" id="btn-import-data" accept=".json" style="display: none;">
+    <!-- ============ LEFT RAIL ============ -->
+    <aside class="rail" aria-label="Workspace">
+      <div class="rail-brand">
+        <span id="workspace-logo-icon" class="rail-brand-icon" aria-hidden="true">🎯</span>
+        <span id="workspace-logo-text" class="rail-brand-text">My Workspace</span>
+      </div>
+
+      <nav class="rail-section" aria-labelledby="rail-widgets-heading">
+        <div class="rail-heading">
+          <span id="rail-widgets-heading">Widgets</span>
+          <button type="button" class="rail-icon-btn" id="btn-rail-add" title="Add a widget" aria-label="Add a widget">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <ul class="rail-list" id="rail-widget-list"></ul>
+      </nav>
+
+      <div class="rail-footer">
+        <div class="layout-switch" role="group" aria-label="Card layout">
+          <button type="button" class="layout-option" data-layout="grid" aria-pressed="true" title="Tidy grid layout">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/><rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor"/><rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor"/><rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor"/></svg>
+            <span>Grid</span>
+          </button>
+          <button type="button" class="layout-option" data-layout="free" aria-pressed="false" title="Free-floating cards you can place anywhere">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Free</span>
+          </button>
+        </div>
+        <button type="button" class="rail-link" id="btn-trigger-global-settings">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          <span>Settings</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ============ MAIN ============ -->
+    <main class="main">
+      <header class="main-header">
+        <div class="greeting">
+          <h1 id="greeting-text">Hello</h1>
+          <p id="greeting-date"></p>
+        </div>
+
+        <div class="search-container">
+          <form class="search-form" id="search-form" role="search" autocomplete="off">
+            <div class="search-engine-picker" id="search-engine-picker">
+              <button type="button" class="search-engine-btn" id="search-engine-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="search-engine-menu">
+                <span id="search-engine-icon" class="search-engine-icon"></span>
+                <svg class="search-engine-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <ul class="search-engine-menu" id="search-engine-menu" role="listbox" aria-label="Choose search engine or AI assistant" hidden></ul>
+            </div>
+            <input type="text" name="q" id="search-input" class="search-input" placeholder="Search the web..." aria-label="Search" autocomplete="off" autofocus>
+          </form>
+        </div>
+      </header>
+
+      <!-- Cards render here. Grid layout: #workspace gets .layout-grid and two bento columns.
+           Free layout: #workspace gets .layout-free and cards are absolutely positioned. -->
+      <section class="workspace layout-grid" id="workspace" aria-label="Widgets"></section>
+    </main>
+  </div>
+
+  <!-- ============ GLOBAL SETTINGS MODAL ============ -->
+  <div id="global-settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="global-settings-title">
+    <div class="modal-content">
+      <h3 id="global-settings-title">Settings</h3>
+
+      <div class="field-row">
+        <div class="field field-icon">
+          <label for="settings-workspace-icon">Icon</label>
+          <input type="text" id="settings-workspace-icon" placeholder="🎯" maxlength="4">
+        </div>
+        <div class="field">
+          <label for="settings-workspace-name">Workspace name</label>
+          <input type="text" id="settings-workspace-name" placeholder="e.g., My Workspace">
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="settings-user-name">Your name (for the greeting)</label>
+        <input type="text" id="settings-user-name" placeholder="Optional">
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="settings-layout">Card layout</label>
+          <select id="settings-layout">
+            <option value="grid">Tidy grid</option>
+            <option value="free">Free-floating</option>
+          </select>
+        </div>
+        <div class="field field-color">
+          <label for="menu-bg-color">Panel tint</label>
+          <input type="color" id="menu-bg-color" title="Change panel tint">
+        </div>
+      </div>
+
+      <div class="button-row">
+        <label class="btn-menu file-label">
+          Upload wallpaper
+          <input type="file" id="wallpaper-upload" accept="image/*" hidden>
+        </label>
+        <button type="button" id="btn-remove-wallpaper" class="btn-menu" style="display: none;">Use default wallpaper</button>
+      </div>
+
+      <hr>
+
+      <h4>Data</h4>
+      <div class="button-row">
+        <button type="button" id="btn-export-data" class="btn-menu">Export backup</button>
+        <label class="btn-menu file-label">
+          Import backup
+          <input type="file" id="btn-import-data" accept=".json" hidden>
         </label>
       </div>
-      <button id="btn-reset-data" class="btn-danger" style="width: 100%;">⚠️ Reset to Default Layout</button>
+      <button type="button" id="btn-reset-data" class="btn-danger">Reset to default layout</button>
 
-      <hr style="border-color: #333; width: 100%; margin: 15px 0;">
-      
-      <button class="btn-primary" id="btn-open-create-card">+ Create New Card / Widget</button>
-
-      <div class="modal-actions" style="margin-top: 15px;">
-        <button id="btn-close-global-settings">Close</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Create Card / Widget Modal -->
-  <div id="card-modal" class="modal">
-    <div class="modal-content">
-      <h3>Create New Drawer / Widget</h3>
-      <input type="text" id="new-card-title" placeholder="Title (Leave empty for pure minimalist grid)">
-      
-      <label>Card Type:</label>
-      <select id="new-card-type">
-        <option value="shortcuts">App Shortcuts (Grid)</option>
-        <option value="clock">Live Clock & Weather</option>
-        <option value="rss">RSS Feed Reader</option>
-        <option value="sports">Live Sports Scores</option>
-        <option value="countdown">Event Countdown</option>
-      </select>
-
-      <input type="url" id="new-card-rss-url" placeholder="RSS Feed URL (if applicable)" style="display: none;">
+      <hr>
 
       <div class="modal-actions">
-        <button id="btn-cancel-card">Cancel</button>
-        <button id="btn-submit-card" class="btn-primary">Create Card</button>
+        <button type="button" class="btn-primary" id="btn-open-create-card">+ Add widget</button>
+        <button type="button" class="btn-ghost" id="btn-close-global-settings">Close</button>
       </div>
     </div>
   </div>
 
-  <!-- Add Link Modal -->
-  <div id="link-modal" class="modal">
+  <!-- ============ CREATE WIDGET MODAL ============ -->
+  <div id="card-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="card-modal-title">
     <div class="modal-content">
-      <h3>Add Website Shortcut</h3>
-      <input type="text" id="new-link-name" placeholder="Shortcut Name (e.g., Gmail)">
-      <input type="url" id="new-link-url" placeholder="URL (e.g., https://mail.google.com)">
+      <h3 id="card-modal-title">Add a widget</h3>
+      <div class="field">
+        <label for="new-card-title">Title</label>
+        <input type="text" id="new-card-title" placeholder="Leave empty to hide the title">
+      </div>
+      <div class="field">
+        <label for="new-card-type">Type</label>
+        <select id="new-card-type">
+          <option value="shortcuts">App shortcuts</option>
+          <option value="clock">Clock &amp; weather</option>
+          <option value="rss">RSS feed reader</option>
+          <option value="sports">Live sports scores</option>
+          <option value="countdown">Event countdown</option>
+        </select>
+      </div>
+      <input type="url" id="new-card-rss-url" placeholder="RSS feed URL" style="display: none;">
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" id="btn-cancel-card">Cancel</button>
+        <button type="button" id="btn-submit-card" class="btn-primary">Add widget</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ ADD LINK MODAL ============ -->
+  <div id="link-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="link-modal-title">
+    <div class="modal-content">
+      <h3 id="link-modal-title">Add a shortcut</h3>
+      <div class="field">
+        <label for="new-link-name">Name</label>
+        <input type="text" id="new-link-name" placeholder="e.g., Gmail">
+      </div>
+      <div class="field">
+        <label for="new-link-url">URL</label>
+        <input type="url" id="new-link-url" placeholder="https://mail.google.com">
+      </div>
       <input type="hidden" id="target-card-id">
       <div class="modal-actions">
-        <button id="btn-cancel-link">Cancel</button>
-        <button id="btn-submit-link" class="btn-primary">Add Shortcut</button>
+        <button type="button" class="btn-ghost" id="btn-cancel-link">Cancel</button>
+        <button type="button" id="btn-submit-link" class="btn-primary">Add shortcut</button>
       </div>
     </div>
   </div>
 
-  <!-- Card Styling Sidebar -->
-  <div id="settings-sidebar" class="sidebar">
+  <!-- ============ CARD SETTINGS SIDEBAR ============ -->
+  <div id="settings-sidebar" class="sidebar" role="dialog" aria-labelledby="sidebar-title">
     <div class="sidebar-header">
-      <h3>Card Styling GUI</h3>
-      <button id="btn-close-sidebar">&times;</button>
+      <h3 id="sidebar-title">Widget settings</h3>
+      <button type="button" id="btn-close-sidebar" aria-label="Close">&times;</button>
     </div>
     <div class="sidebar-body">
       <input type="hidden" id="settings-card-id">
-      
-      <button id="btn-sidebar-add-link" class="btn-primary" style="margin-bottom: 15px; display: none;">+ Add App Shortcut</button>
 
-      <label>Card Title</label>
+      <button type="button" id="btn-sidebar-add-link" class="btn-primary" style="display: none;">+ Add shortcut</button>
+
+      <label for="style-title">Title</label>
       <input type="text" id="style-title" placeholder="Leave empty to hide title">
 
-      <label>Dock Layout</label>
-      <select id="style-dock-mode">
-        <option value="floating">Floating Card</option>
-        <option value="snap-left">Snap Left (Ubuntu Dock)</option>
-        <option value="snap-right">Snap Right (Sidebar)</option>
-        <option value="snap-top">Snap Top (Header Dock)</option>
-        <option value="snap-bottom">Snap Bottom (Apple Dock)</option>
-      </select>
+      <label for="style-accent">Tile color</label>
+      <div class="swatch-row" id="accent-swatches" role="radiogroup" aria-label="Tile color"></div>
+      <input type="hidden" id="style-accent">
 
-      <label>Card Transparency / Color Tint</label>
+      <!-- Grid-layout only -->
+      <div id="settings-grid-layout" class="sidebar-group">
+        <label for="style-size">Tile size</label>
+        <select id="style-size">
+          <option value="s">Small (1 × 1)</option>
+          <option value="w">Wide (2 × 1)</option>
+          <option value="t">Tall (1 × 2)</option>
+          <option value="l">Large (2 × 2)</option>
+        </select>
+
+        <label for="style-column">Placement</label>
+        <select id="style-column">
+          <option value="main">Main grid</option>
+          <option value="side">Side column</option>
+        </select>
+
+        <div class="button-row">
+          <button type="button" class="btn-menu" id="btn-move-earlier">↑ Move earlier</button>
+          <button type="button" class="btn-menu" id="btn-move-later">↓ Move later</button>
+        </div>
+      </div>
+
+      <!-- Free-layout only -->
+      <div id="settings-free-layout" class="sidebar-group">
+        <label for="style-dock-mode">Dock layout</label>
+        <select id="style-dock-mode">
+          <option value="floating">Floating card</option>
+          <option value="snap-left">Snap left</option>
+          <option value="snap-right">Snap right</option>
+          <option value="snap-top">Snap top</option>
+          <option value="snap-bottom">Snap bottom</option>
+        </select>
+
+        <label for="style-scroll">Scroll behaviour</label>
+        <select id="style-scroll">
+          <option value="enable">Scroll (fixed height)</option>
+          <option value="disable">Auto-expand</option>
+        </select>
+      </div>
+
+      <hr>
+
+      <label for="style-tint-color">Glass tint</label>
       <input type="color" id="style-tint-color" value="#ffffff">
-      
-      <label>Glass Blur Strength</label>
+
+      <label for="style-blur">Glass blur</label>
       <input type="range" id="style-blur" min="0" max="30" value="16">
 
-      <label>Corner Roundness (Border Radius)</label>
-      <input type="range" id="style-radius" min="0" max="40" value="16">
-      
-      <label>Depth & Elevation (Shadow)</label>
+      <label for="style-radius">Corner roundness</label>
+      <input type="range" id="style-radius" min="0" max="40" value="22">
+
+      <label for="style-depth">Shadow depth</label>
       <input type="range" id="style-depth" min="1" max="5" value="2">
 
-      <hr style="border-color: #333; margin: 10px 0;">
-
-      <label>Internal Scroll Behavior</label>
-      <select id="style-scroll">
-        <option value="enable">Enable Scroll (Fixed Height)</option>
-        <option value="disable">Disable Scroll (Auto-Expand)</option>
-      </select>
-
-      <label>Shortcut Icon Size (px)</label>
+      <label for="style-icon-size">Shortcut icon size</label>
       <input type="range" id="style-icon-size" min="32" max="64" value="48">
 
-      <label>Text & Font Size</label>
+      <label for="style-font-size">Text size</label>
       <input type="range" id="style-font-size" min="10" max="24" value="14">
 
-      <hr style="border-color: #333; margin: 10px 0;">
+      <hr>
 
-      <!-- Weather Settings -->
       <div id="settings-weather" style="display: none;">
-        <label>Weather API Key (OpenWeather)</label>
-        <input type="text" id="style-weather-key" placeholder="Paste API Key here">
-        <label>City Name</label>
+        <label for="style-weather-key">Weather API key (OpenWeather)</label>
+        <input type="text" id="style-weather-key" placeholder="Paste API key here">
+        <label for="style-city">City</label>
         <input type="text" id="style-city" placeholder="e.g., Waterloo, ON">
       </div>
 
-      <!-- Sports Settings -->
       <div id="settings-sports" style="display: none;">
-        <label>Select League / Format</label>
-        <select id="style-sports-league" style="padding: 8px; background: #333; color: #fff; border: 1px solid #444; border-radius: 6px; width: 100%; margin-bottom: 10px;">
+        <label for="style-sports-league">League</label>
+        <select id="style-sports-league">
           <option value="fifa">FIFA World Cup</option>
           <option value="epl">Premier League (Soccer)</option>
           <option value="nba">NBA (Basketball)</option>
@@ -172,53 +287,28 @@
           <option value="cricket/10438">Cricket (T20 / IPL)</option>
           <option value="racing/f1">Formula 1</option>
         </select>
-        
-        <label>Game Status Filter</label>
-        <select id="style-sports-status" style="padding: 8px; background: #333; color: #fff; border: 1px solid #444; border-radius: 6px; width: 100%;">
-          <option value="all">Show All Games</option>
-          <option value="in">Live / Current Games Only</option>
-          <option value="post">Completed / Final</option>
-          <option value="pre">Upcoming / Scheduled</option>
+
+        <label for="style-sports-status">Games to show</label>
+        <select id="style-sports-status">
+          <option value="all">All games</option>
+          <option value="in">Live only</option>
+          <option value="post">Completed</option>
+          <option value="pre">Upcoming</option>
         </select>
       </div>
 
-      <!-- Countdown Settings -->
       <div id="settings-countdown" style="display: none;">
-        <label>Event Name</label>
+        <label for="style-event-name">Event name</label>
         <input type="text" id="style-event-name" placeholder="e.g., Next Grand Prix">
-        <label>Target Date & Time</label>
-        <input type="datetime-local" id="style-event-date" style="padding: 8px; background: #333; color: #fff; border: 1px solid #444; border-radius: 6px; width: 100%; box-sizing: border-box;">
+        <label for="style-event-date">Date &amp; time</label>
+        <input type="datetime-local" id="style-event-date">
       </div>
-      
+
       <hr>
-      <button id="btn-delete-card" class="btn-danger">Delete This Card</button>
+      <button type="button" id="btn-delete-card" class="btn-danger">Delete widget</button>
     </div>
   </div>
 
-  <header class="menubar" id="global-menubar">
-    <div class="logo">
-      <span id="workspace-logo-icon">🎯</span> 
-      <span id="workspace-logo-text">My Workspace</span>
-    </div>
-    <div class="menu-actions">
-      <button class="btn-menu" id="btn-trigger-global-settings">⚙️ Settings</button>
-    </div>
-  </header>
-
-  <div class="search-container">
-    <form class="search-form" id="search-form" role="search" autocomplete="off">
-      <div class="search-engine-picker" id="search-engine-picker">
-        <button type="button" class="search-engine-btn" id="search-engine-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="search-engine-menu">
-          <span id="search-engine-icon" class="search-engine-icon"></span>
-          <svg class="search-engine-caret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-        <ul class="search-engine-menu" id="search-engine-menu" role="listbox" aria-label="Choose search engine or AI assistant" hidden></ul>
-      </div>
-      <input type="text" name="q" id="search-input" class="search-input" placeholder="Search the web..." aria-label="Search" autocomplete="off" autofocus>
-    </form>
-  </div>
-
-  <main class="workspace" id="workspace"></main>
   <script src="script.js"></script>
 </body>
 </html>

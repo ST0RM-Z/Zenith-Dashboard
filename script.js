@@ -16,14 +16,50 @@ const SEARCH_ENGINES = [
 ];
 const SEARCH_GROUP_LABELS = { search: 'Search engines', ai: 'AI assistants' };
 
+// Tile colours offered for each widget. 'glass' is the frosted look that uses the card's tint/blur settings.
+const ACCENTS = [
+  { id: 'glass', name: 'Glass', hex: null },
+  { id: 'yellow', name: 'Sunflower', hex: '#f8d454' },
+  { id: 'coral', name: 'Coral', hex: '#ff9b5e' },
+  { id: 'lavender', name: 'Lavender', hex: '#b8a4ff' },
+  { id: 'mint', name: 'Mint', hex: '#9fe388' },
+  { id: 'sky', name: 'Sky', hex: '#8cc8ff' }
+];
+
+// Bento tile sizes: s = 1x1, w = 2 wide, t = 2 tall, l = 2x2
+const TILE_SIZES = ['s', 'w', 't', 'l'];
+const LAYOUTS = ['grid', 'free'];
+
+// Sensible defaults per widget type (colour, tile size, which column it lives in)
+const TYPE_DEFAULTS = {
+  shortcuts: { accent: 'glass', size: 'w', column: 'main', label: 'Shortcuts' },
+  clock: { accent: 'yellow', size: 'w', column: 'main', label: 'Clock' },
+  countdown: { accent: 'lavender', size: 's', column: 'main', label: 'Countdown' },
+  rss: { accent: 'glass', size: 't', column: 'side', label: 'News' },
+  sports: { accent: 'glass', size: 't', column: 'side', label: 'Scores' }
+};
+
+const ICONS = {
+  shortcuts: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.9"/><rect x="13.5" y="3.5" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.9"/><rect x="3.5" y="13.5" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.9"/><rect x="13.5" y="13.5" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  countdown: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10M7 20.5h10M8 3.5c0 4 4 5 4 8.5s-4 4.5-4 8.5M16 3.5c0 4-4 5-4 8.5s4 4.5 4 8.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
+  rss: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="6" cy="18" r="1.6" fill="currentColor"/></svg>',
+  sports: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0V4ZM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 20.5h6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  grip: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6" fill="currentColor"/><circle cx="15" cy="6" r="1.6" fill="currentColor"/><circle cx="9" cy="12" r="1.6" fill="currentColor"/><circle cx="15" cy="12" r="1.6" fill="currentColor"/><circle cx="9" cy="18" r="1.6" fill="currentColor"/><circle cx="15" cy="18" r="1.6" fill="currentColor"/></svg>'
+};
+
 // Identifies writes made by this tab so storage change events from other tabs can be told apart.
 const TAB_ID = (crypto.randomUUID && crypto.randomUUID()) || `tab-${Date.now()}-${Math.random()}`;
 
 let state = normalizeState({});
 
 let activeIntervals = [];
-let activeDragCard = null;
+let activeDragCard = null; // free layout: card being moved with the mouse
 let dragStartX, dragStartY, initialCardX, initialCardY;
+let reorderDragId = null; // grid layout: id of the card being dragged to a new slot
+let guiRenderTimer;
 
 // Wallpaper pipeline bookkeeping (see applyWallpaper)
 const STATIC_WALLPAPER_URL = 'wallpapers/default.jpg';
@@ -35,7 +71,13 @@ document.addEventListener('DOMContentLoaded', () => {
   bindGlobalEvents();
   bindSearchEvents();
   bindStorageSync();
+  updateGreeting();
+  setInterval(updateGreeting, 60000);
 });
+
+function typeDefaults(type) {
+  return TYPE_DEFAULTS[type] || TYPE_DEFAULTS.shortcuts;
+}
 
 // Fills in any fields missing from older saved/imported states so the rest of the code can rely on them.
 function normalizeState(raw) {
@@ -44,16 +86,29 @@ function normalizeState(raw) {
     menuBg: 'rgba(18, 18, 18, 0.8)',
     wallpaper: null,
     workspaceName: 'My Workspace',
-    workspaceIcon: '🎯'
+    workspaceIcon: '🎯',
+    userName: '',
+    layout: 'grid'
   }, s.theme || {});
+  if (!LAYOUTS.includes(s.theme.layout)) s.theme.layout = 'grid';
   s.search = Object.assign({ engine: 'default' }, s.search || {});
   if (!getSearchEngine(s.search.engine)) s.search.engine = 'default';
-  s.cards = Array.isArray(s.cards) ? s.cards : [];
-  s.cards.forEach(c => {
-    if(!c.type) c.type = 'shortcuts';
-    if(!c.scroll) c.scroll = 'enable';
-    if(!c.iconSize) c.iconSize = 48;
-    if(!c.fontSize) c.fontSize = 14;
+  s.cards = Array.isArray(s.cards) ? s.cards.filter(c => c && typeof c === 'object') : [];
+  s.cards.forEach((c, i) => {
+    if (!c.id) c.id = `card-${Date.now()}-${i}`;
+    if (!TYPE_DEFAULTS[c.type]) c.type = 'shortcuts';
+    const d = typeDefaults(c.type);
+    if (!c.dockMode) c.dockMode = 'floating';
+    if (!c.scroll) c.scroll = 'enable';
+    if (!c.iconSize) c.iconSize = 48;
+    if (!c.fontSize) c.fontSize = 14;
+    if (!ACCENTS.some(a => a.id === c.accent)) {
+      // Cards from before the redesign keep their custom glass tint; untouched ones get the type's colour
+      c.accent = c.tint && c.tint.toLowerCase() !== '#ffffff' ? 'glass' : d.accent;
+    }
+    if (!TILE_SIZES.includes(c.size)) c.size = d.size;
+    if (c.column !== 'main' && c.column !== 'side') c.column = d.column;
+    if (c.type === 'shortcuts' && !Array.isArray(c.shortcuts)) c.shortcuts = [];
   });
   return s;
 }
@@ -99,30 +154,49 @@ function bindStorageSync() {
   });
 }
 
+// Builds a complete card with every field both layouts need.
+function createCard(type, title, extra) {
+  const d = typeDefaults(type);
+  const offset = (state.cards.length % 6) * 30;
+  return Object.assign({
+    id: `card-${Date.now()}-${Math.floor(Math.random() * 1e4)}`,
+    title: title !== undefined ? title : d.label,
+    type,
+    accent: d.accent,
+    size: d.size,
+    column: d.column,
+    // free-layout geometry
+    dockMode: 'floating',
+    left: `${40 + offset}px`,
+    top: `${20 + offset}px`,
+    width: 320,
+    height: 200,
+    scroll: 'enable',
+    // glass styling
+    tint: '#ffffff',
+    blur: 16,
+    radius: 22,
+    depth: 2,
+    iconSize: 48,
+    fontSize: 14,
+    shortcuts: []
+  }, extra || {});
+}
+
 function createDefaultCards() {
-  state.cards = [
-    {
-      id: 'card-' + Date.now(),
-      title: 'Google Applications',
-      type: 'shortcuts',
-      dockMode: 'floating',
-      tint: '#ffffff',
-      blur: 16,
-      radius: 16,
-      depth: 2,
-      scroll: 'enable',
-      iconSize: 48,
-      fontSize: 14,
-      width: 300,
-      height: 180,
-      left: '50px',
-      top: '50px',
-      shortcuts: [
-        { name: 'Search', url: 'https://google.com' },
-        { name: 'Gmail', url: 'https://mail.google.com' }
-      ]
-    }
-  ];
+  state.cards = [];
+  state.cards.push(createCard('clock', 'Today', { left: '40px', top: '20px' }));
+  state.cards.push(createCard('shortcuts', 'Google apps', {
+    left: '390px',
+    top: '20px',
+    width: 360,
+    shortcuts: [
+      { name: 'Search', url: 'https://google.com' },
+      { name: 'Gmail', url: 'https://mail.google.com' },
+      { name: 'YouTube', url: 'https://www.youtube.com' },
+      { name: 'Drive', url: 'https://drive.google.com' }
+    ]
+  }));
 }
 
 function saveData() {
@@ -166,42 +240,86 @@ function decodeImage(src) {
 
 function applyGlobalStyles() {
   if (state.theme.menuBg) {
-    document.documentElement.style.setProperty('--menu-bg', state.theme.menuBg);
+    const tintHex = rgbToHex(state.theme.menuBg);
+    // The panel needs to stay see-through so the wallpaper shows; use the tint at a fixed glass opacity
+    document.documentElement.style.setProperty('--shell-bg', hexToRgba(tintHex, 0.45));
     const menuBgColorEl = document.getElementById('menu-bg-color');
-    if (menuBgColorEl) menuBgColorEl.value = rgbToHex(state.theme.menuBg);
+    if (menuBgColorEl) menuBgColorEl.value = tintHex;
     const metaTheme = document.getElementById('theme-color-meta');
-    if (metaTheme) metaTheme.setAttribute('content', rgbToHex(state.theme.menuBg));
+    if (metaTheme) metaTheme.setAttribute('content', tintHex);
   }
   applyWallpaper(state.theme.wallpaper);
   const removeWallpaperBtn = document.getElementById('btn-remove-wallpaper');
-  if (removeWallpaperBtn) removeWallpaperBtn.style.display = state.theme.wallpaper ? 'block' : 'none';
+  if (removeWallpaperBtn) removeWallpaperBtn.style.display = state.theme.wallpaper ? '' : 'none';
   renderSearchEngine();
 
   const logoTextEl = document.getElementById('workspace-logo-text');
   if (logoTextEl) logoTextEl.innerText = state.theme.workspaceName || 'My Workspace';
-  
+
   const logoIconEl = document.getElementById('workspace-logo-icon');
   if (logoIconEl) logoIconEl.innerText = state.theme.workspaceIcon || '🎯';
-  
-  const wsNameEl = document.getElementById('settings-workspace-name');
-  if (wsNameEl) wsNameEl.value = state.theme.workspaceName || '';
-  
-  const wsIconEl = document.getElementById('settings-workspace-icon');
-  if (wsIconEl) wsIconEl.value = state.theme.workspaceIcon || '';
+
+  setFieldValue('settings-workspace-name', state.theme.workspaceName || '');
+  setFieldValue('settings-workspace-icon', state.theme.workspaceIcon || '');
+  setFieldValue('settings-user-name', state.theme.userName || '');
+  setFieldValue('settings-layout', state.theme.layout);
+
+  document.querySelectorAll('.layout-option').forEach(btn => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.layout === state.theme.layout));
+  });
+
+  updateGreeting();
+}
+
+// Updates an input without clobbering it while the user is typing in it
+function setFieldValue(id, value) {
+  const el = document.getElementById(id);
+  if (el && document.activeElement !== el) el.value = value;
+}
+
+function updateGreeting() {
+  const h1 = document.getElementById('greeting-text');
+  const dateEl = document.getElementById('greeting-date');
+  if (!h1 || !dateEl) return;
+  const now = new Date();
+  const hour = now.getHours();
+  const greet = hour < 5 ? 'Good night' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : hour < 22 ? 'Good evening' : 'Good night';
+  const name = (state.theme.userName || '').trim();
+  h1.textContent = name ? `${greet}, ` : greet;
+  if (name) {
+    const em = document.createElement('em');
+    em.textContent = name;
+    h1.appendChild(em);
+  }
+  dateEl.textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+}
+
+function setLayout(layout) {
+  if (!LAYOUTS.includes(layout) || state.theme.layout === layout) return;
+  state.theme.layout = layout;
+  saveData();
+  closeSidebar();
+  applyGlobalStyles();
+  renderWorkspace();
 }
 
 function bindGlobalEvents() {
   document.getElementById('btn-trigger-global-settings').addEventListener('click', () => openModal('global-settings-modal'));
   document.getElementById('btn-close-global-settings').addEventListener('click', () => closeModal('global-settings-modal'));
+  document.getElementById('btn-rail-add').addEventListener('click', () => openModal('card-modal'));
 
   document.getElementById('btn-open-create-card').addEventListener('click', () => {
     closeModal('global-settings-modal');
     openModal('card-modal');
   });
 
+  document.querySelectorAll('.layout-option').forEach(btn => {
+    btn.addEventListener('click', () => setLayout(btn.dataset.layout));
+  });
+
   document.getElementById('btn-cancel-card').addEventListener('click', () => closeModal('card-modal'));
   document.getElementById('btn-submit-card').addEventListener('click', saveNewCard);
-  
+
   const newCardTypeEl = document.getElementById('new-card-type');
   if (newCardTypeEl) {
     newCardTypeEl.addEventListener('change', (e) => {
@@ -217,65 +335,80 @@ function bindGlobalEvents() {
   document.getElementById('btn-sidebar-add-link').addEventListener('click', () => {
     openAddLinkModal(document.getElementById('settings-card-id').value);
   });
+  document.getElementById('btn-move-earlier').addEventListener('click', () => moveCurrentCard(-1));
+  document.getElementById('btn-move-later').addEventListener('click', () => moveCurrentCard(1));
 
   const styleInputs = [
-    'style-title', 'style-dock-mode', 'style-tint-color', 'style-blur', 
+    'style-title', 'style-dock-mode', 'style-tint-color', 'style-blur',
     'style-radius', 'style-depth', 'style-scroll', 'style-icon-size', 'style-font-size',
+    'style-size', 'style-column',
     'style-weather-key', 'style-city', 'style-sports-league', 'style-sports-status', 'style-event-name', 'style-event-date'
   ];
   styleInputs.forEach(id => {
     const el = document.getElementById(id);
-    if(el) el.addEventListener('input', applyGUIChanges);
+    if (el) el.addEventListener('input', applyGUIChanges);
+  });
+
+  const swatches = document.getElementById('accent-swatches');
+  ACCENTS.forEach(a => {
+    const sw = document.createElement('button');
+    sw.type = 'button';
+    sw.className = `swatch ${a.id}`;
+    sw.dataset.accent = a.id;
+    sw.title = a.name;
+    sw.setAttribute('role', 'radio');
+    sw.setAttribute('aria-label', a.name);
+    if (a.hex) sw.style.background = a.hex;
+    sw.addEventListener('click', () => {
+      document.getElementById('style-accent').value = a.id;
+      updateSwatches(a.id);
+      applyGUIChanges();
+    });
+    swatches.appendChild(sw);
   });
 
   const settingsWsName = document.getElementById('settings-workspace-name');
-  if (settingsWsName) {
-    settingsWsName.addEventListener('input', (e) => { state.theme.workspaceName = e.target.value; saveData(); applyGlobalStyles(); });
-  }
-  
-  const settingsWsIcon = document.getElementById('settings-workspace-icon');
-  if (settingsWsIcon) {
-    settingsWsIcon.addEventListener('input', (e) => { state.theme.workspaceIcon = e.target.value; saveData(); applyGlobalStyles(); });
-  }
-  
-  const menuBgColor = document.getElementById('menu-bg-color');
-  if (menuBgColor) {
-    menuBgColor.addEventListener('input', (e) => { state.theme.menuBg = hexToRgba(e.target.value, 0.8); saveData(); applyGlobalStyles(); });
-  }
-  
-  const wallpaperUpload = document.getElementById('wallpaper-upload');
-  if (wallpaperUpload) {
-    wallpaperUpload.addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new Image();
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const scale = Math.min(1, 1920 / img.width);
-          canvas.width = img.width * scale;
-          canvas.height = img.height * scale;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          state.theme.wallpaper = canvas.toDataURL('image/jpeg', 0.85); 
-          saveData(); applyGlobalStyles();
-        };
-        img.onerror = () => alert("Couldn't read that image. Please try a different file.");
-        img.src = event.target.result;
-      };
-      reader.readAsDataURL(file);
-      e.target.value = '';
-    });
-  }
+  settingsWsName.addEventListener('input', (e) => { state.theme.workspaceName = e.target.value; saveData(); applyGlobalStyles(); renderRail(); });
 
-  const removeWallpaper = document.getElementById('btn-remove-wallpaper');
-  if (removeWallpaper) {
-    removeWallpaper.addEventListener('click', () => {
-      state.theme.wallpaper = null;
-      saveData(); applyGlobalStyles();
-    });
-  }
+  const settingsWsIcon = document.getElementById('settings-workspace-icon');
+  settingsWsIcon.addEventListener('input', (e) => { state.theme.workspaceIcon = e.target.value; saveData(); applyGlobalStyles(); });
+
+  const settingsUserName = document.getElementById('settings-user-name');
+  settingsUserName.addEventListener('input', (e) => { state.theme.userName = e.target.value; saveData(); updateGreeting(); });
+
+  document.getElementById('settings-layout').addEventListener('change', (e) => setLayout(e.target.value));
+
+  const menuBgColor = document.getElementById('menu-bg-color');
+  menuBgColor.addEventListener('input', (e) => { state.theme.menuBg = hexToRgba(e.target.value, 0.8); saveData(); applyGlobalStyles(); });
+
+  const wallpaperUpload = document.getElementById('wallpaper-upload');
+  wallpaperUpload.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1, 1920 / img.width);
+        canvas.width = img.width * scale;
+        canvas.height = img.height * scale;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        state.theme.wallpaper = canvas.toDataURL('image/jpeg', 0.85);
+        saveData(); applyGlobalStyles();
+      };
+      img.onerror = () => alert("Couldn't read that image. Please try a different file.");
+      img.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  });
+
+  document.getElementById('btn-remove-wallpaper').addEventListener('click', () => {
+    state.theme.wallpaper = null;
+    saveData(); applyGlobalStyles();
+  });
 
   document.getElementById('btn-export-data').addEventListener('click', () => {
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(state));
@@ -287,30 +420,27 @@ function bindGlobalEvents() {
     downloadAnchorNode.remove();
   });
 
-  const importDataEl = document.getElementById('btn-import-data');
-  if (importDataEl) {
-    importDataEl.addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        try {
-          const importedState = JSON.parse(event.target.result);
-          if (importedState && Array.isArray(importedState.cards)) {
-            state = normalizeState(importedState);
-            saveData(); applyGlobalStyles(); renderWorkspace();
-            closeModal('global-settings-modal');
-          } else {
-            alert("Invalid backup file structure.");
-          }
-        } catch (err) {
-          alert("Error parsing backup file.");
+  document.getElementById('btn-import-data').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const importedState = JSON.parse(event.target.result);
+        if (importedState && Array.isArray(importedState.cards)) {
+          state = normalizeState(importedState);
+          saveData(); applyGlobalStyles(); renderWorkspace();
+          closeModal('global-settings-modal');
+        } else {
+          alert("Invalid backup file structure.");
         }
-      };
-      reader.readAsText(file);
-      e.target.value = ''; 
-    });
-  }
+      } catch {
+        alert("Error parsing backup file.");
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
 
   document.getElementById('btn-reset-data').addEventListener('click', () => {
     if (confirm("Are you sure? This will delete all custom cards and reset your workspace.")) {
@@ -318,12 +448,24 @@ function bindGlobalEvents() {
     }
   });
 
+  // Close dialogs with Escape or by clicking the dimmed backdrop
+  document.querySelectorAll('.modal').forEach(modal => {
+    modal.addEventListener('mousedown', (e) => { if (e.target === modal) closeModal(modal.id); });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const openModalEl = Array.from(document.querySelectorAll('.modal')).find(m => m.style.display === 'flex');
+    if (openModalEl) closeModal(openModalEl.id);
+    else if (document.getElementById('settings-sidebar').classList.contains('active')) closeSidebar();
+  });
+
+  // Free layout: move the grabbed card with the mouse
   document.addEventListener('mousemove', (e) => {
     if (!activeDragCard) return;
     const dx = e.clientX - dragStartX;
     const dy = e.clientY - dragStartY;
-    activeDragCard.element.style.left = `${initialCardX + dx}px`;
-    activeDragCard.element.style.top = `${initialCardY + dy}px`;
+    activeDragCard.element.style.left = `${Math.max(0, initialCardX + dx)}px`;
+    activeDragCard.element.style.top = `${Math.max(0, initialCardY + dy)}px`;
   });
 
   document.addEventListener('mouseup', () => {
@@ -338,72 +480,110 @@ function bindGlobalEvents() {
   });
 }
 
+/* =========================================
+   WORKSPACE RENDERING
+   ========================================= */
 function renderWorkspace() {
   const workspace = document.getElementById('workspace');
   if (!workspace) return;
-  workspace.innerHTML = '';
+  workspace.replaceChildren();
   activeIntervals.forEach(clearInterval);
   activeIntervals = [];
 
-  state.cards.forEach((card) => {
-    const cardEl = document.createElement('div');
-    cardEl.className = `card ${card.dockMode}`;
-    cardEl.id = card.id;
+  const layout = state.theme.layout;
+  workspace.className = `workspace layout-${layout}`;
 
-    cardEl.style.setProperty('--card-bg', hexToRgba(card.tint || '#ffffff', 0.08));
-    cardEl.style.setProperty('--card-blur', `${card.blur || 16}px`);
-    cardEl.style.setProperty('--card-radius', `${card.radius || 16}px`);
-    cardEl.style.setProperty('--card-width', typeof card.width === 'number' ? `${card.width}px` : card.width);
-    cardEl.style.setProperty('--card-font-size', `${card.fontSize || 14}px`);
-    
-    if (card.scroll === 'disable') {
-      cardEl.style.setProperty('--card-height', 'auto');
-      cardEl.style.setProperty('--card-scroll', 'hidden');
-    } else {
-      cardEl.style.setProperty('--card-height', typeof card.height === 'number' ? `${card.height}px` : card.height || 'auto');
-      cardEl.style.setProperty('--card-scroll', 'auto');
-    }
-    
-    cardEl.style.setProperty('--icon-width', `${card.iconSize || 48}px`);
+  if (layout === 'grid') {
+    const main = document.createElement('div');
+    main.className = 'bento';
+    main.id = 'bento-main';
+    main.dataset.column = 'main';
+    const side = document.createElement('div');
+    side.className = 'bento-side';
+    side.id = 'bento-side';
+    side.dataset.column = 'side';
 
-    if (card.dockMode === 'floating') {
-      cardEl.style.left = card.left || '50px';
-      cardEl.style.top = card.top || '50px';
-    }
-
-    const depth = card.depth !== undefined ? card.depth : 2;
-    cardEl.style.setProperty('--card-shadow', getShadowForDepth(depth));
-
-    let resizeTimeout;
-    const resizeObserver = new ResizeObserver(() => {
-      const newWidth = cardEl.offsetWidth;
-      const newHeight = cardEl.offsetHeight;
-      let changed = false;
-      if (Math.abs(newWidth - (parseInt(card.width) || 0)) > 5 && newWidth > 100) { card.width = newWidth; changed = true; }
-      if (card.scroll !== 'disable' && Math.abs(newHeight - (parseInt(card.height) || 0)) > 5 && newHeight > 50) { card.height = newHeight; changed = true; }
-      if (changed) {
-        clearTimeout(resizeTimeout);
-        resizeTimeout = setTimeout(() => { saveData(); }, 500);
-      }
+    state.cards.forEach(card => {
+      (card.column === 'side' ? side : main).appendChild(buildCard(card, layout));
     });
-    setTimeout(() => { try { resizeObserver.observe(cardEl); } catch (e) {} }, 200);
 
-    const header = document.createElement('div');
-    const isTitleEmpty = !card.title || card.title.trim() === '';
-    header.className = `card-header ${isTitleEmpty ? 'empty-title' : ''}`;
-    header.innerHTML = `
-      <div style="display: flex; align-items: center;">
-        <div class="drag-handle" title="Drag to freely position">⠿</div>
-        <h4 class="card-title">${isTitleEmpty ? '' : escapeHtml(card.title)}</h4>
-      </div>
-      <div class="card-actions">
-        <button class="btn-card-action settings-trigger" title="Settings">⚙️</button>
-      </div>
-    `;
+    if (!main.children.length) main.appendChild(buildEmptyTile());
+    if (!side.children.length) workspace.classList.add('no-side');
+    [main, side].forEach(bindColumnDrop);
+    workspace.appendChild(main);
+    workspace.appendChild(side);
+  } else {
+    state.cards.forEach(card => workspace.appendChild(buildCard(card, layout)));
+    if (!state.cards.length) workspace.appendChild(buildEmptyTile());
+    // Positions saved for a wider window can end up off-screen; pull them back in view (not saved)
+    requestAnimationFrame(() => {
+      const maxX = Math.max(0, workspace.clientWidth - 120);
+      const maxY = Math.max(0, workspace.clientHeight - 80);
+      workspace.querySelectorAll('.card.floating').forEach(el => {
+        if (el.offsetLeft > maxX) el.style.left = `${maxX}px`;
+        if (el.offsetTop > maxY) el.style.top = `${maxY}px`;
+      });
+    });
+  }
 
-    const dragHandle = header.querySelector('.drag-handle');
-    dragHandle.addEventListener('mousedown', (e) => {
+  renderRail();
+}
+
+function buildEmptyTile() {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'empty-tile';
+  btn.innerHTML = '<span class="plus" aria-hidden="true">+</span><span>Add your first widget</span>';
+  btn.addEventListener('click', () => openModal('card-modal'));
+  return btn;
+}
+
+function buildCard(card, layout) {
+  const cardEl = document.createElement('div');
+  cardEl.className = `card accent-${card.accent} size-${card.size}`;
+  if (layout === 'free') cardEl.classList.add(card.dockMode || 'floating');
+  cardEl.id = card.id;
+
+  cardEl.style.setProperty('--card-bg', hexToRgba(card.tint || '#ffffff', 0.08));
+  cardEl.style.setProperty('--card-blur', `${card.blur !== undefined ? card.blur : 16}px`);
+  cardEl.style.setProperty('--card-radius', `${card.radius !== undefined ? card.radius : 22}px`);
+  cardEl.style.setProperty('--card-font-size', `${card.fontSize || 14}px`);
+  cardEl.style.setProperty('--icon-width', `${card.iconSize || 48}px`);
+  cardEl.style.setProperty('--card-shadow', getShadowForDepth(card.depth !== undefined ? card.depth : 2));
+
+  if (layout === 'free') applyFreeGeometry(cardEl, card);
+
+  // ---- Header: type icon + label on the left, round action buttons on the right ----
+  const header = document.createElement('div');
+  header.className = 'card-header';
+  const heading = document.createElement('div');
+  heading.className = 'card-heading';
+  const hasTitle = card.title && card.title.trim() !== '';
+  if (hasTitle) {
+    const icon = document.createElement('span');
+    icon.className = 'card-type-icon';
+    icon.innerHTML = ICONS[card.type] || ICONS.shortcuts;
+    const title = document.createElement('h4');
+    title.className = 'card-title';
+    title.textContent = card.title;
+    heading.appendChild(icon);
+    heading.appendChild(title);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'card-actions';
+  const label = hasTitle ? card.title : typeDefaults(card.type).label;
+
+  if (layout === 'free') {
+    const handle = document.createElement('button');
+    handle.type = 'button';
+    handle.className = 'drag-handle';
+    handle.title = 'Drag to move';
+    handle.setAttribute('aria-label', `Move ${label}`);
+    handle.innerHTML = ICONS.grip;
+    handle.addEventListener('mousedown', (e) => {
       if (card.dockMode !== 'floating') return;
+      e.preventDefault();
       activeDragCard = { element: cardEl, cardData: card };
       dragStartX = e.clientX;
       dragStartY = e.clientY;
@@ -412,274 +592,485 @@ function renderWorkspace() {
       cardEl.style.zIndex = '1000';
       document.body.style.userSelect = 'none';
     });
+    actions.appendChild(handle);
+  }
 
-    header.querySelector('.settings-trigger').addEventListener('click', () => openSidebar(card.id));
-    cardEl.appendChild(header);
+  if (card.type === 'shortcuts') {
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'btn-card-action add-trigger';
+    addBtn.title = 'Add a shortcut';
+    addBtn.setAttribute('aria-label', `Add a shortcut to ${label}`);
+    addBtn.innerHTML = ICONS.plus;
+    addBtn.addEventListener('click', () => openAddLinkModal(card.id));
+    actions.appendChild(addBtn);
+  }
 
-    const contentArea = document.createElement('div');
-    contentArea.className = 'widget-content';
+  const settingsBtn = document.createElement('button');
+  settingsBtn.type = 'button';
+  settingsBtn.className = 'btn-card-action settings-trigger';
+  settingsBtn.title = 'Widget settings';
+  settingsBtn.setAttribute('aria-label', `Settings for ${label}`);
+  settingsBtn.innerHTML = ICONS.settings;
+  settingsBtn.addEventListener('click', () => openSidebar(card.id));
+  actions.appendChild(settingsBtn);
 
-    if (card.type === 'clock') {
-      contentArea.className += ' clock-widget';
-      const timeDiv = document.createElement('div'); timeDiv.className = 'clock-time';
-      const dateDiv = document.createElement('div'); dateDiv.className = 'clock-date';
-      const weatherDiv = document.createElement('div'); weatherDiv.className = 'weather-box';
-      weatherDiv.style.marginTop = '10px';
-      weatherDiv.style.textAlign = 'center';
-      
-      contentArea.appendChild(timeDiv); 
-      contentArea.appendChild(dateDiv);
-      contentArea.appendChild(weatherDiv);
+  header.appendChild(heading);
+  header.appendChild(actions);
+  cardEl.appendChild(header);
 
-      const updateTime = () => {
-        const now = new Date();
-        timeDiv.innerText = now.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
-        dateDiv.innerText = now.toLocaleDateString([], {weekday: 'long', month: 'short', day: 'numeric'});
-      };
+  if (layout === 'grid') bindCardReorder(cardEl, header, card);
 
-      const updateWeather = async () => {
-        if (card.weatherKey && card.city) {
-          try {
-            const url = `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(card.city)}&appid=${encodeURIComponent(card.weatherKey)}&units=metric`;
-            const response = await fetch(url);
-            const data = await response.json();
-            if (data.main && data.weather) {
-              weatherDiv.innerHTML = `
-                <div class="temp" style="font-size: 1.5rem; font-weight: bold;">${Math.round(data.main.temp)}°C</div>
-                <div class="feels-like" style="font-size: 0.85rem; opacity: 0.8;">Feels like ${Math.round(data.main.feels_like)}°C, ${escapeHtml(data.weather[0].description)}</div>
-              `;
-            } else {
-              weatherDiv.innerHTML = `<div style="font-size: 0.8rem; opacity: 0.5;">City not found</div>`;
-            }
-          } catch (e) {
-            weatherDiv.innerHTML = `<div style="font-size: 0.8rem; opacity: 0.5;">Weather Error</div>`;
-          }
-        } else {
-            weatherDiv.innerHTML = `<div style="font-size: 0.8rem; opacity: 0.5;">Add API Key & City in Settings</div>`;
-        }
-      };
+  // ---- Content ----
+  const contentArea = document.createElement('div');
+  contentArea.className = 'widget-content';
+  const renderers = { clock: renderClock, rss: renderRss, sports: renderSports, countdown: renderCountdown, shortcuts: renderShortcuts };
+  (renderers[card.type] || renderShortcuts)(contentArea, card);
+  cardEl.appendChild(contentArea);
+  watchOverflow(contentArea);
+  return cardEl;
+}
 
-      updateTime();
-      updateWeather();
-      activeIntervals.push(setInterval(updateTime, 1000));
-      activeIntervals.push(setInterval(updateWeather, 600000)); 
-      
-    } else if (card.type === 'rss') {
-      contentArea.className += ' rss-widget';
-      if(card.rssUrl) {
-        contentArea.innerHTML = '<div style="font-size:0.8rem; opacity:0.6;">Loading feed...</div>';
-        fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(card.rssUrl)}`)
-          .then(res => res.json())
-          .then(data => {
-            if(data.status === 'ok') {
-              contentArea.innerHTML = '';
-              data.items.slice(0, 5).forEach(item => {
-                const a = document.createElement('a'); a.className = 'rss-item'; a.target = '_blank'; a.rel = 'noopener noreferrer';
-                const link = safeUrl(item.link);
-                if (link) a.href = link;
-                const titleEl = document.createElement('div'); titleEl.className = 'rss-title';
-                titleEl.textContent = htmlToText(item.title); // feed titles may contain entities/markup: render as plain text
-                const dateEl = document.createElement('div'); dateEl.className = 'rss-date';
-                dateEl.textContent = new Date(item.pubDate).toLocaleDateString();
-                a.appendChild(titleEl); a.appendChild(dateEl);
-                contentArea.appendChild(a);
-              });
-            } else { contentArea.innerHTML = '<div style="font-size:0.8rem; color: #ff3b30;">Failed to load feed.</div>'; }
-          }).catch(() => { contentArea.innerHTML = '<div style="font-size:0.8rem; color: #ff3b30;">Network Error.</div>'; });
+// Fades the bottom edge of a tile while there is more content to scroll to
+const overflowResizeObserver = new ResizeObserver(entries => entries.forEach(e => updateOverflowFade(e.target)));
+function updateOverflowFade(el) {
+  el.classList.toggle('fade-bottom', el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+}
+function watchOverflow(el) {
+  el.addEventListener('scroll', () => updateOverflowFade(el), { passive: true });
+  new MutationObserver(() => updateOverflowFade(el)).observe(el, { childList: true, subtree: true });
+  overflowResizeObserver.observe(el);
+}
+
+// Free layout: saved size/position, user resizing and the old dock modes
+function applyFreeGeometry(cardEl, card) {
+  cardEl.style.setProperty('--card-width', typeof card.width === 'number' ? `${card.width}px` : (card.width || '320px'));
+  if (card.scroll === 'disable') {
+    cardEl.style.setProperty('--card-height', 'auto');
+    cardEl.style.setProperty('--card-scroll', 'hidden');
+  } else {
+    cardEl.style.setProperty('--card-height', typeof card.height === 'number' ? `${card.height}px` : (card.height || 'auto'));
+    cardEl.style.setProperty('--card-scroll', 'auto');
+  }
+
+  if ((card.dockMode || 'floating') === 'floating') {
+    cardEl.style.left = card.left || '40px';
+    cardEl.style.top = card.top || '20px';
+  }
+
+  let resizeTimeout;
+  const resizeObserver = new ResizeObserver(() => {
+    const newWidth = cardEl.offsetWidth;
+    const newHeight = cardEl.offsetHeight;
+    let changed = false;
+    if (Math.abs(newWidth - (parseInt(card.width) || 0)) > 5 && newWidth > 100) { card.width = newWidth; changed = true; }
+    if (card.scroll !== 'disable' && Math.abs(newHeight - (parseInt(card.height) || 0)) > 5 && newHeight > 50) { card.height = newHeight; changed = true; }
+    if (changed) {
+      clearTimeout(resizeTimeout);
+      resizeTimeout = setTimeout(() => { saveData(); }, 500);
+    }
+  });
+  setTimeout(() => { if (cardEl.isConnected) resizeObserver.observe(cardEl); }, 200);
+}
+
+/* ---------- Grid layout: drag a tile by its header to reorder or move between columns ---------- */
+function bindCardReorder(cardEl, header, card) {
+  // Only arm native dragging from the header so text selection and links inside the tile keep working
+  header.addEventListener('mousedown', (e) => {
+    if (e.button === 0 && !e.target.closest('button')) cardEl.draggable = true;
+  });
+  cardEl.addEventListener('mouseup', () => { cardEl.draggable = false; });
+
+  cardEl.addEventListener('dragstart', (e) => {
+    reorderDragId = card.id;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', card.id);
+    cardEl.classList.add('is-dragging');
+    document.getElementById('workspace').classList.add('is-dragging');
+  });
+
+  cardEl.addEventListener('dragend', () => {
+    cardEl.draggable = false;
+    reorderDragId = null;
+    clearDropIndicators();
+    cardEl.classList.remove('is-dragging');
+    const ws = document.getElementById('workspace');
+    if (ws) ws.classList.remove('is-dragging');
+  });
+
+  cardEl.addEventListener('dragover', (e) => {
+    if (!reorderDragId || reorderDragId === card.id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const before = isDropBefore(cardEl, e);
+    if (!cardEl.classList.contains(before ? 'drop-before' : 'drop-after')) {
+      clearDropIndicators();
+      cardEl.classList.add(before ? 'drop-before' : 'drop-after');
+    }
+  });
+
+  cardEl.addEventListener('drop', (e) => {
+    if (!reorderDragId || reorderDragId === card.id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    moveCard(reorderDragId, card.id, isDropBefore(cardEl, e), cardEl.parentElement.dataset.column);
+  });
+}
+
+function isDropBefore(cardEl, e) {
+  const rect = cardEl.getBoundingClientRect();
+  const vertical = cardEl.parentElement && cardEl.parentElement.dataset.column === 'side';
+  return vertical ? e.clientY < rect.top + rect.height / 2 : e.clientX < rect.left + rect.width / 2;
+}
+
+// Dropping on empty space in a column moves the tile to the end of that column
+function bindColumnDrop(column) {
+  column.addEventListener('dragover', (e) => {
+    if (!reorderDragId) return;
+    e.preventDefault();
+    clearDropIndicators();
+    column.classList.add('drop-target');
+  });
+  column.addEventListener('dragleave', (e) => {
+    if (!column.contains(e.relatedTarget)) column.classList.remove('drop-target');
+  });
+  column.addEventListener('drop', (e) => {
+    if (!reorderDragId) return;
+    e.preventDefault();
+    moveCard(reorderDragId, null, false, column.dataset.column);
+  });
+}
+
+function clearDropIndicators() {
+  document.querySelectorAll('.drop-before, .drop-after, .drop-target').forEach(el => {
+    el.classList.remove('drop-before', 'drop-after', 'drop-target');
+  });
+}
+
+function moveCard(id, targetId, before, column) {
+  const from = state.cards.findIndex(c => c.id === id);
+  if (from < 0) return;
+  const [moved] = state.cards.splice(from, 1);
+  if (column === 'main' || column === 'side') moved.column = column;
+  let to = targetId ? state.cards.findIndex(c => c.id === targetId) : -1;
+  if (to < 0) to = state.cards.length;
+  else if (!before) to += 1;
+  state.cards.splice(to, 0, moved);
+  reorderDragId = null;
+  saveData();
+  renderWorkspace();
+}
+
+// Keyboard-friendly alternative to drag and drop (sidebar buttons)
+function moveCurrentCard(delta) {
+  const card = state.cards.find(c => c.id === document.getElementById('settings-card-id').value);
+  if (!card) return;
+  const sameColumn = state.cards.filter(c => c.column === card.column);
+  const target = sameColumn[sameColumn.indexOf(card) + delta];
+  if (!target) return;
+  const a = state.cards.indexOf(card);
+  const b = state.cards.indexOf(target);
+  state.cards[a] = target;
+  state.cards[b] = card;
+  saveData();
+  renderWorkspace();
+}
+
+/* ---------- Left rail: list of widgets (click to jump to one) ---------- */
+function renderRail() {
+  const list = document.getElementById('rail-widget-list');
+  if (!list) return;
+  list.replaceChildren();
+  if (!state.cards.length) {
+    const empty = document.createElement('li');
+    empty.className = 'rail-empty';
+    empty.textContent = 'No widgets yet';
+    list.appendChild(empty);
+    return;
+  }
+  state.cards.forEach(card => {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'rail-item';
+    const label = (card.title && card.title.trim()) || typeDefaults(card.type).label;
+    btn.title = label;
+
+    const icon = document.createElement('span');
+    icon.className = 'rail-item-icon';
+    const accent = ACCENTS.find(a => a.id === card.accent);
+    if (accent && accent.hex) {
+      icon.classList.add('accent');
+      icon.style.background = accent.hex;
+    }
+    icon.innerHTML = ICONS[card.type] || ICONS.shortcuts;
+
+    const text = document.createElement('span');
+    text.className = 'rail-item-label';
+    text.textContent = label;
+
+    btn.appendChild(icon);
+    btn.appendChild(text);
+    btn.addEventListener('click', () => {
+      const el = document.getElementById(card.id);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.remove('pulse');
+      void el.offsetWidth; // restart the animation
+      el.classList.add('pulse');
+    });
+    li.appendChild(btn);
+    list.appendChild(li);
+  });
+}
+
+/* =========================================
+   WIDGET RENDERERS
+   ========================================= */
+function note(text, className) {
+  const div = document.createElement('div');
+  div.className = className || 'muted-note';
+  div.textContent = text;
+  return div;
+}
+
+function renderClock(contentArea, card) {
+  contentArea.classList.add('clock-widget', 'big-stat');
+  const timeDiv = document.createElement('div'); timeDiv.className = 'clock-time';
+  const dateDiv = document.createElement('div'); dateDiv.className = 'clock-date';
+  const weatherDiv = document.createElement('div'); weatherDiv.className = 'weather-box';
+  const caption = document.createElement('div'); caption.className = 'clock-caption';
+  caption.append(dateDiv, weatherDiv);
+  contentArea.append(timeDiv, caption);
+
+  const timeFormat = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+  let lastShown = '';
+  const updateTime = () => {
+    const now = new Date();
+    const parts = timeFormat.formatToParts(now);
+    const main = parts.filter(p => p.type !== 'dayPeriod').map(p => p.value).join('').trim();
+    const period = (parts.find(p => p.type === 'dayPeriod') || {}).value;
+    const key = main + (period || '');
+    if (key === lastShown) return;
+    lastShown = key;
+    timeDiv.textContent = main;
+    if (period) {
+      const small = document.createElement('small');
+      small.textContent = period;
+      timeDiv.appendChild(small);
+    }
+    dateDiv.textContent = now.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+  };
+
+  const updateWeather = async () => {
+    if (!(card.weatherKey && card.city)) {
+      weatherDiv.replaceChildren(note('Add API Key & City in Settings'));
+      return;
+    }
+    try {
+      const url = `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(card.city)}&appid=${encodeURIComponent(card.weatherKey)}&units=metric`;
+      const response = await fetch(url);
+      const data = await response.json();
+      if (data.main && data.weather) {
+        const temp = document.createElement('span'); temp.className = 'temp';
+        temp.textContent = `${Math.round(data.main.temp)}°C`;
+        const feels = document.createElement('span'); feels.className = 'feels-like';
+        feels.textContent = `Feels like ${Math.round(data.main.feels_like)}°C, ${data.weather[0].description}`;
+        weatherDiv.replaceChildren(temp, feels);
+      } else {
+        weatherDiv.replaceChildren(note('City not found'));
+      }
+    } catch {
+      weatherDiv.replaceChildren(note('Weather unavailable'));
+    }
+  };
+
+  updateTime();
+  updateWeather();
+  activeIntervals.push(setInterval(updateTime, 1000));
+  activeIntervals.push(setInterval(updateWeather, 600000));
+}
+
+function renderCountdown(contentArea, card) {
+  contentArea.classList.add('countdown-widget', 'big-stat');
+
+  const update = () => {
+    if (!card.eventDate || !card.eventName) {
+      contentArea.replaceChildren(note('Set Event Name & Date in Settings'));
+      return;
+    }
+    const label = document.createElement('div'); label.className = 'count-label'; label.textContent = card.eventName;
+    const value = document.createElement('div'); value.className = 'big-value';
+    const caption = document.createElement('div'); caption.className = 'big-caption';
+
+    const distance = new Date(card.eventDate).getTime() - Date.now();
+    if (isNaN(distance)) {
+      contentArea.replaceChildren(note('Check the event date in Settings'));
+      return;
+    }
+    if (distance < 0) {
+      value.textContent = '🎉';
+      caption.textContent = 'Event reached!';
+    } else {
+      const days = Math.floor(distance / 86400000);
+      const hours = Math.floor((distance % 86400000) / 3600000);
+      const minutes = Math.floor((distance % 3600000) / 60000);
+      const seconds = Math.floor((distance % 60000) / 1000);
+      const unit = document.createElement('small');
+      if (days > 0) {
+        value.textContent = String(days);
+        unit.textContent = days === 1 ? 'day' : 'days';
+        caption.textContent = `${hours}h ${minutes}m ${seconds}s to go`;
+      } else {
+        value.textContent = String(hours);
+        unit.textContent = 'h';
+        caption.textContent = `${minutes}m ${seconds}s to go`;
+      }
+      value.appendChild(unit);
+    }
+    contentArea.replaceChildren(label, value, caption);
+  };
+  update();
+  activeIntervals.push(setInterval(update, 1000));
+}
+
+function renderRss(contentArea, card) {
+  contentArea.classList.add('rss-widget');
+  if (!card.rssUrl) {
+    contentArea.appendChild(note('Add a feed URL when creating the widget'));
+    return;
+  }
+  contentArea.appendChild(note('Loading feed...'));
+  fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(card.rssUrl)}`)
+    .then(res => res.json())
+    .then(data => {
+      if (data.status !== 'ok') { contentArea.replaceChildren(note('Failed to load feed.', 'error-note')); return; }
+      contentArea.replaceChildren();
+      data.items.slice(0, 8).forEach(item => {
+        const a = document.createElement('a'); a.className = 'rss-item'; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        const link = safeUrl(item.link);
+        if (link) a.href = link;
+        const titleEl = document.createElement('div'); titleEl.className = 'rss-title';
+        titleEl.textContent = htmlToText(item.title); // feed titles may contain entities/markup: render as plain text
+        const dateEl = document.createElement('div'); dateEl.className = 'rss-date';
+        dateEl.textContent = new Date(item.pubDate).toLocaleDateString();
+        a.append(titleEl, dateEl);
+        contentArea.appendChild(a);
+      });
+    })
+    .catch(() => { contentArea.replaceChildren(note('Network error.', 'error-note')); });
+}
+
+function renderSports(contentArea, card) {
+  contentArea.classList.add('sports-widget');
+  const leagueMap = {
+    'fifa': 'soccer/fifa.world',
+    'nba': 'basketball/nba',
+    'nfl': 'football/nfl',
+    'nhl': 'hockey/nhl',
+    'epl': 'soccer/eng.1',
+    'cricket/8039': 'cricket/8039',
+    'cricket/10438': 'cricket/10438',
+    'racing/f1': 'racing/f1'
+  };
+
+  const teamRow = (team, score) => {
+    const logo = safeUrl(team.logo || (team.logos && team.logos[0] && team.logos[0].href));
+    return `<div class="score-row">
+        <span class="score-team">${logo ? `<img src="${escapeHtml(logo)}" alt="">` : ''}<span>${escapeHtml(team.abbreviation || team.name || 'TBD')}</span></span>
+        <span class="score-value">${escapeHtml(score !== undefined ? score : '-')}</span>
+      </div>`;
+  };
+
+  const update = async () => {
+    const selection = card.sportsLeague || 'fifa';
+    const endpoint = leagueMap[selection] || selection;
+    const statusFilter = card.sportsStatus || 'all';
+    try {
+      const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${endpoint}/scoreboard`);
+      const data = await res.json();
+      let events = data.events || [];
+      if (statusFilter !== 'all') events = events.filter(e => e.status?.type?.state === statusFilter);
+
+      if (!events.length) {
+        contentArea.replaceChildren(note('No games match this filter right now.'));
+        return;
       }
 
-    } else if (card.type === 'sports') {
-      contentArea.className += ' sports-widget';
-      const wrapperDiv = document.createElement('div');
-      wrapperDiv.style.overflowY = 'auto';
-      wrapperDiv.style.height = '100%';
-      wrapperDiv.style.paddingRight = '5px';
-      contentArea.appendChild(wrapperDiv);
-
-      const updateSports = async () => {
-        const leagueMap = { 
-          'fifa': 'soccer/fifa.world',
-          'nba': 'basketball/nba', 
-          'nfl': 'football/nfl', 
-          'nhl': 'hockey/nhl', 
-          'epl': 'soccer/eng.1',
-          'cricket/8039': 'cricket/8039',
-          'cricket/10438': 'cricket/10438',
-          'racing/f1': 'racing/f1'
-        };
-        
-        const selection = card.sportsLeague || 'fifa';
-        const endpoint = leagueMap[selection] || selection;
-        const statusFilter = card.sportsStatus || 'all';
-        
-        try {
-          const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${endpoint}/scoreboard`);
-          const data = await res.json();
-          
-          let html = '';
-          let validEvents = data.events || [];
-          
-          if (statusFilter !== 'all') {
-            validEvents = validEvents.filter(e => e.status?.type?.state === statusFilter);
-          }
-          
-          if (validEvents.length === 0) {
-            html += `<div style="font-size:0.8rem; opacity:0.6; text-align:center; padding-top: 10px;">No games match this filter right now.</div>`;
-          } else {
-            if (endpoint.includes('racing')) {
-              validEvents.slice(0, 5).forEach(event => {
-                const comp = event.competitions?.[0] || {};
-                const topDrivers = (comp.competitors || []).slice(0, 5); 
-                const status = event.status?.type?.shortDetail || 'Upcoming';
-                
-                html += `<div style="background:rgba(0,0,0,0.2); border-radius:8px; padding:10px; margin-bottom:10px; font-size:0.85rem; border:1px solid rgba(255,255,255,0.05);">
-                           <div style="font-weight:bold; margin-bottom:8px; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:5px;">${escapeHtml(event.name || 'Racing Event')}</div>`;
-                
-                if (topDrivers.length === 0) {
-                   html += `<div style="font-size:0.75rem; opacity:0.6; padding: 4px 0;">No live timing/grid data available yet.</div>`;
-                } else {
-                  topDrivers.forEach((driver, idx) => {
-                    const athlete = driver.athlete || {};
-                    const pos = driver.status?.position || (idx + 1);
-                    const athleteImg = safeUrl(athlete.headshot?.href || athlete.flag?.href);
-                    
-                    html += `
-                      <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                        <span style="display:flex; align-items:center; gap:8px;">
-                           <span style="opacity:0.7; width:15px; text-align:right; font-size: 0.75rem;">${escapeHtml(pos)}.</span>
-                           <img src="${escapeHtml(athleteImg)}" style="width:16px; height:16px; object-fit:contain; border-radius:50%; display:${athleteImg ? 'block' : 'none'};">
-                           <span style="font-weight:600;">${escapeHtml(athlete.shortName || athlete.displayName || 'Driver')}</span>
-                        </span>
-                        <span>${escapeHtml(driver.score || driver.time || '')}</span>
-                      </div>
-                    `;
-                  });
-                }
-                html += `<div style="font-size:0.7rem; color:#aaa; text-align:right; margin-top:6px;">${escapeHtml(status)}</div></div>`;
-              });
-            } else {
-              validEvents.slice(0, 5).forEach(event => {
-                const comp = event.competitions?.[0] || {};
-                const home = (comp.competitors || []).find(c => c.homeAway === 'home') || (comp.competitors || [])[0] || {};
-                const away = (comp.competitors || []).find(c => c.homeAway === 'away') || (comp.competitors || [])[1] || {};
-                
-                const homeTeam = home.team || {};
-                const awayTeam = away.team || {};
-                
-                const homeLogo = safeUrl(homeTeam.logo || homeTeam.logos?.[0]?.href);
-                const awayLogo = safeUrl(awayTeam.logo || awayTeam.logos?.[0]?.href);
-                
-                const status = event.status?.type?.shortDetail || 'Upcoming';
-
-                html += `
-                  <div style="background:rgba(0,0,0,0.2); border-radius:8px; padding:10px; margin-bottom:10px; font-size:0.85rem; border:1px solid rgba(255,255,255,0.05);">
-                    <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
-                      <span style="display:flex; align-items:center; gap:8px;">
-                         <img src="${escapeHtml(awayLogo)}" style="width:16px; height:16px; object-fit:contain; display:${awayLogo ? 'block' : 'none'};">
-                         ${escapeHtml(awayTeam.abbreviation || awayTeam.name || 'TBD')}
-                      </span>
-                      <span style="font-weight:bold;">${escapeHtml(away.score !== undefined ? away.score : '-')}</span>
-                    </div>
-                    <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
-                      <span style="display:flex; align-items:center; gap:8px;">
-                         <img src="${escapeHtml(homeLogo)}" style="width:16px; height:16px; object-fit:contain; display:${homeLogo ? 'block' : 'none'};">
-                         ${escapeHtml(homeTeam.abbreviation || homeTeam.name || 'TBD')}
-                      </span>
-                      <span style="font-weight:bold;">${escapeHtml(home.score !== undefined ? home.score : '-')}</span>
-                    </div>
-                    <div style="font-size:0.7rem; color:#aaa; text-align:right;">${escapeHtml(status)}</div>
-                  </div>
-                `;
-              });
-            }
-          }
-          wrapperDiv.innerHTML = html;
-        } catch(e) {
-          wrapperDiv.innerHTML = `<div style="font-size:0.8rem; opacity:0.6; color:#ff3b30;">Data Error: Format mismatch</div>`;
+      let html = '';
+      events.slice(0, 6).forEach(event => {
+        const comp = event.competitions?.[0] || {};
+        const status = event.status?.type?.shortDetail || 'Upcoming';
+        if (endpoint.includes('racing')) {
+          html += `<div class="score-card"><div class="score-title">${escapeHtml(event.name || 'Racing event')}</div>`;
+          const drivers = (comp.competitors || []).slice(0, 5);
+          if (!drivers.length) html += '<div class="muted-note">No timing data yet.</div>';
+          drivers.forEach((driver, idx) => {
+            const athlete = driver.athlete || {};
+            const img = safeUrl(athlete.headshot?.href || athlete.flag?.href);
+            html += `<div class="score-row">
+                <span class="score-team"><span class="score-pos">${escapeHtml(driver.status?.position || idx + 1)}</span>${img ? `<img src="${escapeHtml(img)}" alt="">` : ''}<span>${escapeHtml(athlete.shortName || athlete.displayName || 'Driver')}</span></span>
+                <span class="score-value">${escapeHtml(driver.score || driver.time || '')}</span>
+              </div>`;
+          });
+          html += `<div class="score-status">${escapeHtml(status)}</div></div>`;
+        } else {
+          const competitors = comp.competitors || [];
+          const home = competitors.find(c => c.homeAway === 'home') || competitors[0] || {};
+          const away = competitors.find(c => c.homeAway === 'away') || competitors[1] || {};
+          html += `<div class="score-card">${teamRow(away.team || {}, away.score)}${teamRow(home.team || {}, home.score)}<div class="score-status">${escapeHtml(status)}</div></div>`;
         }
-      };
-      updateSports();
-      activeIntervals.push(setInterval(updateSports, 60000));
-
-    } else if (card.type === 'countdown') {
-      contentArea.className += ' countdown-widget';
-      const wrapperDiv = document.createElement('div');
-      wrapperDiv.style.display = 'flex';
-      wrapperDiv.style.flexDirection = 'column';
-      wrapperDiv.style.justifyContent = 'center';
-      wrapperDiv.style.height = '100%';
-      contentArea.appendChild(wrapperDiv);
-
-      const updateCountdown = () => {
-        if (!card.eventDate || !card.eventName) {
-          wrapperDiv.innerHTML = '<div style="font-size:0.8rem; opacity:0.6; text-align:center;">Set Event Name & Date in Settings</div>';
-          return;
-        }
-        
-        const target = new Date(card.eventDate).getTime();
-        const now = new Date().getTime();
-        const distance = target - now;
-
-        if (distance < 0) {
-          wrapperDiv.innerHTML = `
-            <div style="text-align:center; font-weight:bold; font-size:1.1rem; margin-bottom:10px;">${escapeHtml(card.eventName)}</div>
-            <div style="text-align:center; color:#ff3b30; font-size:1.5rem; font-weight:bold;">Event Reached!</div>
-          `;
-          return;
-        }
-
-        const days = Math.floor(distance / (1000 * 60 * 60 * 24));
-        const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-        const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
-        const seconds = Math.floor((distance % (1000 * 60)) / 1000);
-
-        wrapperDiv.innerHTML = `
-          <div style="text-align:center; font-weight:bold; font-size:1.1rem; margin-bottom:15px;">${escapeHtml(card.eventName)}</div>
-          <div style="display:flex; justify-content:space-around; text-align:center;">
-            <div><div style="font-size:1.8rem; font-weight:bold;">${days}</div><div style="font-size:0.7rem; opacity:0.7; text-transform:uppercase;">Days</div></div>
-            <div><div style="font-size:1.8rem; font-weight:bold;">${hours}</div><div style="font-size:0.7rem; opacity:0.7; text-transform:uppercase;">Hrs</div></div>
-            <div><div style="font-size:1.8rem; font-weight:bold;">${minutes}</div><div style="font-size:0.7rem; opacity:0.7; text-transform:uppercase;">Min</div></div>
-            <div><div style="font-size:1.8rem; font-weight:bold;">${seconds}</div><div style="font-size:0.7rem; opacity:0.7; text-transform:uppercase;">Sec</div></div>
-          </div>
-        `;
-      };
-      updateCountdown();
-      activeIntervals.push(setInterval(updateCountdown, 1000));
-    
-    } else {
-      contentArea.className += ' app-grid';
-      (card.shortcuts || []).forEach((sc, scIdx) => {
-        const fallbackLetter = sc.name ? sc.name.charAt(0) : 'W';
-        const appLink = document.createElement('a'); appLink.href = sc.url; appLink.className = 'app-icon'; appLink.target = '_blank';
-        
-        const wrapper = document.createElement('div'); wrapper.className = 'icon-wrapper';
-        const img = document.createElement('img'); img.src = getHighResIcon(sc.url);
-        const fallback = document.createElement('div'); fallback.className = 'icon-letter-fallback';
-        fallback.style.display = 'none'; fallback.style.color = getRandomColor(fallbackLetter); fallback.innerText = fallbackLetter;
-
-        img.addEventListener('error', () => { img.style.display = 'none'; fallback.style.display = 'flex'; });
-
-        wrapper.appendChild(img); wrapper.appendChild(fallback);
-        const label = document.createElement('span'); label.className = 'app-label'; label.innerText = sc.name;
-
-        const deleteBadge = document.createElement('button'); deleteBadge.className = 'btn-delete-shortcut'; deleteBadge.innerHTML = '&times;';
-        deleteBadge.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); card.shortcuts.splice(scIdx, 1); saveData(); renderWorkspace(); });
-        
-        appLink.appendChild(deleteBadge); appLink.appendChild(wrapper); appLink.appendChild(label); contentArea.appendChild(appLink);
       });
+      contentArea.innerHTML = html;
+    } catch {
+      contentArea.replaceChildren(note('Scores unavailable right now.', 'error-note'));
     }
-    cardEl.appendChild(contentArea);
-    workspace.appendChild(cardEl);
+  };
+  update();
+  activeIntervals.push(setInterval(update, 60000));
+}
+
+function renderShortcuts(contentArea, card) {
+  contentArea.classList.add('app-grid');
+  (card.shortcuts || []).forEach((sc, scIdx) => {
+    const fallbackLetter = sc.name ? sc.name.charAt(0) : 'W';
+    const appLink = document.createElement('a');
+    appLink.className = 'app-icon';
+    appLink.target = '_blank';
+    appLink.rel = 'noopener noreferrer';
+    const href = safeUrl(sc.url);
+    if (href) appLink.href = href;
+
+    const wrapper = document.createElement('div'); wrapper.className = 'icon-wrapper';
+    const img = document.createElement('img'); img.alt = ''; img.src = getHighResIcon(sc.url);
+    const fallback = document.createElement('div'); fallback.className = 'icon-letter-fallback';
+    fallback.style.display = 'none'; fallback.style.color = getRandomColor(fallbackLetter); fallback.textContent = fallbackLetter;
+    img.addEventListener('error', () => { img.style.display = 'none'; fallback.style.display = 'flex'; });
+    wrapper.append(img, fallback);
+
+    const label = document.createElement('span'); label.className = 'app-label'; label.textContent = sc.name;
+
+    const deleteBadge = document.createElement('button');
+    deleteBadge.type = 'button';
+    deleteBadge.className = 'btn-delete-shortcut';
+    deleteBadge.innerHTML = '&times;';
+    deleteBadge.setAttribute('aria-label', `Remove ${sc.name || 'shortcut'}`);
+    deleteBadge.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); card.shortcuts.splice(scIdx, 1); saveData(); renderWorkspace(); });
+
+    appLink.append(deleteBadge, wrapper, label);
+    contentArea.appendChild(appLink);
   });
+
+  if (!(card.shortcuts || []).length) contentArea.appendChild(note('Use + above to add a shortcut'));
 }
 
 function getHighResIcon(targetUrl) {
   try {
     const url = new URL(chrome.runtime.getURL("/_favicon/"));
-    url.searchParams.set("pageUrl", targetUrl); url.searchParams.set("size", "128"); 
+    url.searchParams.set("pageUrl", targetUrl); url.searchParams.set("size", "128");
     return url.toString();
-  } catch (e) {
-    return `https://icons.duckduckgo.com/ip3/${new URL(targetUrl).hostname}.ico`;
+  } catch {
+    return '';
   }
 }
 
@@ -834,46 +1225,73 @@ function bindSearchEvents() {
   });
 }
 
-function openModal(modalId) { document.getElementById(modalId).style.display = 'flex'; }
+/* =========================================
+   MODALS & WIDGET SETTINGS SIDEBAR
+   ========================================= */
+function openModal(modalId) {
+  const modal = document.getElementById(modalId);
+  modal.style.display = 'flex';
+  const first = modal.querySelector('input:not([type="hidden"]):not([type="file"]), select, button');
+  if (first) first.focus();
+}
 function closeModal(modalId) { document.getElementById(modalId).style.display = 'none'; }
 
 function saveNewCard() {
   const title = document.getElementById('new-card-title').value;
   const type = document.getElementById('new-card-type').value;
-  const rssUrl = document.getElementById('new-card-rss-url').value;
+  const rssUrl = document.getElementById('new-card-rss-url').value.trim();
 
-  state.cards.push({
-    id: 'card-' + Date.now(), title, type, dockMode: 'floating', tint: '#ffffff', blur: 16, 
-    radius: 16, depth: 2, scroll: 'enable', iconSize: 48, fontSize: 14, width: 300, height: 180, 
-    left: '100px', top: '150px', shortcuts: [], rssUrl
-  });
-
+  const card = createCard(type, title, type === 'rss' ? { rssUrl } : undefined);
+  state.cards.push(card);
   saveData(); renderWorkspace();
-  document.getElementById('new-card-title').value = ''; closeModal('card-modal');
+  document.getElementById('new-card-title').value = '';
+  document.getElementById('new-card-rss-url').value = '';
+  closeModal('card-modal');
+  const el = document.getElementById(card.id);
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 function openAddLinkModal(cardId) { document.getElementById('target-card-id').value = cardId; openModal('link-modal'); }
 
 function saveNewLink() {
   const card = state.cards.find(c => c.id === document.getElementById('target-card-id').value);
-  if (card && card.shortcuts) {
-    card.shortcuts.push({ name: document.getElementById('new-link-name').value, url: document.getElementById('new-link-url').value });
+  const name = document.getElementById('new-link-name').value.trim();
+  let url = document.getElementById('new-link-url').value.trim();
+  if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`; // "gmail.com" -> "https://gmail.com"
+  if (card && url) {
+    if (!Array.isArray(card.shortcuts)) card.shortcuts = [];
+    card.shortcuts.push({ name: name || hostnameOf(url), url });
     saveData(); renderWorkspace();
   }
   document.getElementById('new-link-name').value = ''; document.getElementById('new-link-url').value = '';
   closeModal('link-modal');
 }
 
+function hostnameOf(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
+}
+
+function updateSwatches(accentId) {
+  document.querySelectorAll('#accent-swatches .swatch').forEach(sw => {
+    sw.setAttribute('aria-checked', String(sw.dataset.accent === accentId));
+  });
+}
+
 function openSidebar(cardId) {
   const card = state.cards.find(c => c.id === cardId);
   if (!card) return;
+  const isGrid = state.theme.layout === 'grid';
 
   document.getElementById('settings-card-id').value = cardId;
   document.getElementById('style-title').value = card.title || '';
+  document.getElementById('style-accent').value = card.accent;
+  updateSwatches(card.accent);
+  document.getElementById('style-size').value = card.size;
+  document.getElementById('style-column').value = card.column;
   document.getElementById('style-dock-mode').value = card.dockMode || 'floating';
   document.getElementById('style-tint-color').value = card.tint || '#ffffff';
   document.getElementById('style-blur').value = card.blur !== undefined ? card.blur : 16;
-  document.getElementById('style-radius').value = card.radius !== undefined ? card.radius : 16;
+  document.getElementById('style-radius').value = card.radius !== undefined ? card.radius : 22;
   document.getElementById('style-depth').value = card.depth !== undefined ? card.depth : 2;
   document.getElementById('style-scroll').value = card.scroll || 'enable';
   document.getElementById('style-icon-size').value = card.iconSize || 48;
@@ -881,20 +1299,17 @@ function openSidebar(cardId) {
 
   document.getElementById('style-weather-key').value = card.weatherKey || '';
   document.getElementById('style-city').value = card.city || '';
-  
-  const sportsLeagueEl = document.getElementById('style-sports-league');
-  if(sportsLeagueEl) sportsLeagueEl.value = card.sportsLeague || 'fifa';
-  
-  const sportsStatusEl = document.getElementById('style-sports-status');
-  if(sportsStatusEl) sportsStatusEl.value = card.sportsStatus || 'all';
-
+  document.getElementById('style-sports-league').value = card.sportsLeague || 'fifa';
+  document.getElementById('style-sports-status').value = card.sportsStatus || 'all';
   document.getElementById('style-event-name').value = card.eventName || '';
   document.getElementById('style-event-date').value = card.eventDate || '';
 
+  document.getElementById('settings-grid-layout').style.display = isGrid ? '' : 'none';
+  document.getElementById('settings-free-layout').style.display = isGrid ? 'none' : '';
   document.getElementById('btn-sidebar-add-link').style.display = card.type === 'shortcuts' ? 'block' : 'none';
-  document.getElementById('settings-weather').style.display = card.type === 'clock' ? 'block' : 'none';
-  document.getElementById('settings-sports').style.display = card.type === 'sports' ? 'block' : 'none';
-  document.getElementById('settings-countdown').style.display = card.type === 'countdown' ? 'block' : 'none';
+  document.getElementById('settings-weather').style.display = card.type === 'clock' ? '' : 'none';
+  document.getElementById('settings-sports').style.display = card.type === 'sports' ? '' : 'none';
+  document.getElementById('settings-countdown').style.display = card.type === 'countdown' ? '' : 'none';
 
   document.getElementById('settings-sidebar').classList.add('active');
 }
@@ -906,35 +1321,34 @@ function applyGUIChanges() {
   if (!card) return;
 
   const oldScroll = card.scroll;
+  const val = (id) => document.getElementById(id).value;
 
-  card.title = document.getElementById('style-title').value;
-  card.dockMode = document.getElementById('style-dock-mode').value;
-  card.tint = document.getElementById('style-tint-color').value;
-  card.blur = parseInt(document.getElementById('style-blur').value);
-  card.radius = parseInt(document.getElementById('style-radius').value);
-  card.depth = parseInt(document.getElementById('style-depth').value);
-  card.scroll = document.getElementById('style-scroll').value;
-  card.iconSize = parseInt(document.getElementById('style-icon-size').value);
-  card.fontSize = parseInt(document.getElementById('style-font-size').value);
-  
-  card.weatherKey = document.getElementById('style-weather-key').value;
-  card.city = document.getElementById('style-city').value;
-  
-  const sportsEl = document.getElementById('style-sports-league');
-  if(sportsEl) card.sportsLeague = sportsEl.value;
+  card.title = val('style-title');
+  card.accent = ACCENTS.some(a => a.id === val('style-accent')) ? val('style-accent') : card.accent;
+  if (TILE_SIZES.includes(val('style-size'))) card.size = val('style-size');
+  if (val('style-column') === 'main' || val('style-column') === 'side') card.column = val('style-column');
+  card.dockMode = val('style-dock-mode');
+  card.tint = val('style-tint-color');
+  card.blur = parseInt(val('style-blur'));
+  card.radius = parseInt(val('style-radius'));
+  card.depth = parseInt(val('style-depth'));
+  card.scroll = val('style-scroll');
+  card.iconSize = parseInt(val('style-icon-size'));
+  card.fontSize = parseInt(val('style-font-size'));
 
-  const statusEl = document.getElementById('style-sports-status');
-  if(statusEl) card.sportsStatus = statusEl.value;
-
-  const eventNameEl = document.getElementById('style-event-name');
-  if(eventNameEl) card.eventName = eventNameEl.value;
-  
-  const eventDateEl = document.getElementById('style-event-date');
-  if(eventDateEl) card.eventDate = eventDateEl.value;
+  card.weatherKey = val('style-weather-key');
+  card.city = val('style-city');
+  card.sportsLeague = val('style-sports-league');
+  card.sportsStatus = val('style-sports-status');
+  card.eventName = val('style-event-name');
+  card.eventDate = val('style-event-date');
 
   if (card.scroll === 'disable' && oldScroll !== 'disable') card.height = 'auto';
 
-  saveData(); renderWorkspace();
+  saveData();
+  // Typing in a field fires on every keystroke; re-render once the user pauses instead of refetching feeds each key
+  clearTimeout(guiRenderTimer);
+  guiRenderTimer = setTimeout(renderWorkspace, 200);
 }
 
 function deleteCurrentCard() {
@@ -942,8 +1356,17 @@ function deleteCurrentCard() {
   saveData(); renderWorkspace(); closeSidebar();
 }
 
+/* =========================================
+   HELPERS
+   ========================================= */
 function getShadowForDepth(level) {
-  const shadows = { 1: '0 1px 3px rgba(0,0,0,0.12)', 2: '0 3px 6px rgba(0,0,0,0.16)', 3: '0 10px 20px rgba(0,0,0,0.19)', 4: '0 14px 28px rgba(0,0,0,0.25)', 5: '0 19px 38px rgba(0,0,0,0.30)' };
+  const shadows = {
+    1: '0 2px 8px rgba(0,0,0,0.12)',
+    2: '0 8px 24px rgba(0,0,0,0.18)',
+    3: '0 14px 34px rgba(0,0,0,0.24)',
+    4: '0 20px 44px rgba(0,0,0,0.30)',
+    5: '0 28px 60px rgba(0,0,0,0.38)'
+  };
   return shadows[level] || shadows[2];
 }
 function hexToRgba(hex, alpha) {
@@ -951,9 +1374,9 @@ function hexToRgba(hex, alpha) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 function rgbToHex(rgba) {
-  if (!rgba || !rgba.startsWith('rgba')) return '#ffffff';
+  if (!rgba || !rgba.startsWith('rgba')) return '#121212';
   const parts = rgba.match(/\d+/g);
-  if (!parts || parts.length < 3) return '#ffffff';
+  if (!parts || parts.length < 3) return '#121212';
   return `#${parseInt(parts[0]).toString(16).padStart(2,'0')}${parseInt(parts[1]).toString(16).padStart(2,'0')}${parseInt(parts[2]).toString(16).padStart(2,'0')}`;
 }
 // Escapes text before it is placed inside an HTML template, so data from feeds/APIs
