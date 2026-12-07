@@ -358,19 +358,21 @@ body.loaded .search-engine-btn { visibility: visible; }
   border: 1px solid rgba(255,255,255,0.05); 
   transition: background 0.2s;
   
-  /* Prevent massive HTML blocks from ruining the card layout */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2; /* Legacy WebKit support */
-  line-clamp: 2;         /* Standard property to clear the warning */
-  -webkit-box-orient: vertical;
+  display: block;
 }
 
 .rss-title { 
   font-weight: bold; 
   margin-bottom: 5px; 
   font-size: calc(var(--card-font-size, 14px) * 1.05);
+
+  /* Clamp long headlines to two lines (on the title only, so the date stays visible) */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2; /* Legacy WebKit support */
+  line-clamp: 2;         /* Standard property */
+  -webkit-box-orient: vertical;
 }
 
 .rss-date { 
@@ -560,6 +562,7 @@ body.loaded .search-engine-btn { visibility: visible; }
 
 /* 3. RSS Widget Styling */
 .rss-widget { display: flex; flex-direction: column; gap: 10px; }
+.rss-item { flex-shrink: 0; } /* let the card scroll instead of squashing items until their text is clipped */
 .rss-item {
   background: rgba(0,0,0,0.2); 
   border-radius: 8px; 

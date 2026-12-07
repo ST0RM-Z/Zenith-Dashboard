@@ -4,15 +4,15 @@
 // Every other entry is an explicit, user-selected choice.
 const SEARCH_ENGINES = [
   { id: 'default', group: 'search', name: 'Browser default', placeholder: 'Search the web...' },
-  { id: 'google', group: 'search', name: 'Google', home: 'https://www.google.com', url: 'https://www.google.com/search?q=%s' },
-  { id: 'bing', group: 'search', name: 'Bing', home: 'https://www.bing.com', url: 'https://www.bing.com/search?q=%s' },
-  { id: 'duckduckgo', group: 'search', name: 'DuckDuckGo', home: 'https://duckduckgo.com', url: 'https://duckduckgo.com/?q=%s' },
-  { id: 'brave', group: 'search', name: 'Brave Search', home: 'https://search.brave.com', url: 'https://search.brave.com/search?q=%s' },
-  { id: 'chatgpt', group: 'ai', name: 'ChatGPT', home: 'https://chatgpt.com', url: 'https://chatgpt.com/?q=%s' },
-  { id: 'claude', group: 'ai', name: 'Claude', home: 'https://claude.ai', url: 'https://claude.ai/new?q=%s' },
-  { id: 'perplexity', group: 'ai', name: 'Perplexity', home: 'https://www.perplexity.ai', url: 'https://www.perplexity.ai/search?q=%s' },
-  { id: 'copilot', group: 'ai', name: 'Microsoft Copilot', home: 'https://copilot.microsoft.com', url: 'https://copilot.microsoft.com/?q=%s' },
-  { id: 'grok', group: 'ai', name: 'Grok', home: 'https://grok.com', url: 'https://grok.com/?q=%s' }
+  { id: 'google', group: 'search', name: 'Google', icon: 'icons/engines/google.png', home: 'https://www.google.com', url: 'https://www.google.com/search?q=%s' },
+  { id: 'bing', group: 'search', name: 'Bing', icon: 'icons/engines/bing.png', home: 'https://www.bing.com', url: 'https://www.bing.com/search?q=%s' },
+  { id: 'duckduckgo', group: 'search', name: 'DuckDuckGo', icon: 'icons/engines/duckduckgo.png', home: 'https://duckduckgo.com', url: 'https://duckduckgo.com/?q=%s' },
+  { id: 'brave', group: 'search', name: 'Brave Search', icon: 'icons/engines/brave.png', home: 'https://search.brave.com', url: 'https://search.brave.com/search?q=%s' },
+  { id: 'chatgpt', group: 'ai', name: 'ChatGPT', icon: 'icons/engines/chatgpt.png', home: 'https://chatgpt.com', url: 'https://chatgpt.com/?q=%s' },
+  { id: 'claude', group: 'ai', name: 'Claude', icon: 'icons/engines/claude.png', home: 'https://claude.ai', url: 'https://claude.ai/new?q=%s' },
+  { id: 'perplexity', group: 'ai', name: 'Perplexity', icon: 'icons/engines/perplexity.png', home: 'https://www.perplexity.ai', url: 'https://www.perplexity.ai/search?q=%s' },
+  { id: 'copilot', group: 'ai', name: 'Microsoft Copilot', icon: 'icons/engines/copilot.png', home: 'https://copilot.microsoft.com', url: 'https://copilot.microsoft.com/?q=%s' },
+  { id: 'grok', group: 'ai', name: 'Grok', icon: 'icons/engines/grok.png', home: 'https://grok.com', url: 'https://grok.com/?q=%s' }
 ];
 const SEARCH_GROUP_LABELS = { search: 'Search engines', ai: 'AI assistants' };
 
@@ -704,7 +704,8 @@ function createEngineIcon(engine) {
   }
   const img = document.createElement('img');
   img.alt = '';
-  img.src = getHighResIcon(engine.home);
+  // Bundled logo so every user sees the right icon; Chrome's favicon cache only has sites they've visited
+  img.src = engine.icon || getHighResIcon(engine.home);
   const letter = document.createElement('span');
   letter.className = 'engine-icon-letter';
   letter.style.color = getRandomColor(engine.name);
