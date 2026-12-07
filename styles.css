@@ -1,21 +1,47 @@
 :root {
   --menu-bg: rgba(18, 18, 18, 0.8);
-  --body-bg-img: url('https://images.unsplash.com/photo-1518531933037-91b2f5f229cc?auto=format&fit=crop&w=1920&q=80');
+  /* Last-resort fallback drawn beneath the bundled wallpapers/default.jpg.
+     Pure CSS, so it is always available even if the image file can't be read. */
+  --static-wallpaper:
+    radial-gradient(ellipse at 20% 15%, rgba(88, 86, 214, 0.55) 0%, transparent 55%),
+    radial-gradient(ellipse at 85% 80%, rgba(0, 122, 255, 0.40) 0%, transparent 55%),
+    radial-gradient(ellipse at 70% 10%, rgba(175, 82, 222, 0.30) 0%, transparent 45%),
+    linear-gradient(160deg, #141428 0%, #0d1b2a 55%, #121212 100%);
 }
 
 body {
   margin: 0;
   padding: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background-image: var(--body-bg-img);
-  background-size: cover;
-  background-position: center;
-  background-attachment: fixed;
   height: 100vh;
   overflow: hidden;
   color: #fff;
   display: flex;
   flex-direction: column;
+}
+
+/* =========================================
+   WALLPAPER LAYER
+   Hidden until the wallpaper image is decoded, then faded in,
+   so the page never flashes from an old/default background to the new one.
+   ========================================= */
+#wallpaper-layer {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: #121212;
+  /* Bundled default photo on top; gradient shows through if the photo can't load */
+  background-image: url('wallpapers/default.jpg'), var(--static-wallpaper);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transition: opacity 0.25s ease-out;
+}
+
+#wallpaper-layer.ready {
+  opacity: 1;
 }
 
 /* =========================================
@@ -70,6 +96,8 @@ body {
   animation: slideDownFade 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
   opacity: 0;
   transform: translateY(-20px);
+  position: relative;
+  z-index: 50; /* keep the engine dropdown above workspace cards */
 }
 
 @keyframes slideDownFade {
@@ -92,7 +120,7 @@ body {
 
 .search-input {
   width: 100%;
-  padding: 16px 20px 16px 50px;
+  padding: 16px 20px 16px 72px;
   border-radius: 30px;
   border: 1px solid rgba(255, 255, 255, 0.2);
   background: rgba(0, 0, 0, 0.4);
@@ -112,22 +140,133 @@ body {
   transform: translateY(-2px);
 }
 
-.search-icon {
+/* Search engine / AI assistant picker (left side of the search bar) */
+.search-engine-picker {
   position: absolute;
-  left: 20px;
+  left: 10px;
   top: 50%;
   transform: translateY(-50%);
+  z-index: 2;
+}
+
+.search-engine-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 38px;
+  padding: 0 8px 0 10px;
+  border: none;
+  border-radius: 20px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  cursor: pointer;
+  visibility: hidden; /* shown once the saved choice is loaded, avoids an icon swap on open */
+  transition: background 0.2s;
+}
+
+body.loaded .search-engine-btn { visibility: visible; }
+
+.search-engine-btn:hover,
+.search-engine-btn[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.search-engine-btn:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+
+.search-engine-icon {
+  display: flex;
+  opacity: 0.85;
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s;
+}
+
+.search-form:focus-within .search-engine-icon {
+  opacity: 1;
+  transform: scale(1.1);
+}
+
+.search-engine-caret { opacity: 0.6; }
+
+.engine-icon {
+  width: 22px;
+  height: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
-  opacity: 0.75;
-  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.75s;
-  pointer-events: none;
+  flex-shrink: 0;
 }
 
-.search-form:focus-within .search-icon {
-  opacity: 1;
-  transform: translateY(-50%) scale(1.15);
+.engine-icon img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.engine-icon-letter {
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  border-radius: 5px;
+  font-weight: bold;
+  font-size: 0.8rem;
+}
+
+.search-engine-menu {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: -10px;
+  min-width: 230px;
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: rgba(30, 30, 30, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 14px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.search-engine-menu[hidden] { display: none; }
+
+.engine-group-label {
+  padding: 8px 10px 4px;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.engine-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  color: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  outline: none;
+}
+
+.engine-option:hover,
+.engine-option:focus {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.engine-option[aria-selected="true"] {
+  background: rgba(0, 118, 255, 0.35);
+  color: #fff;
 }
 
 /* =========================================
