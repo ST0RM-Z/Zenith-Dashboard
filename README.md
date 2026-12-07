@@ -14,7 +14,7 @@ A minimalist, high-performance personal productivity dashboard for Chrome (Comin
 4. Click **Load unpacked** and select the folder.
 
 ## Privacy Policy
-Zenith Dashboard does not collect, store, or transmit any user data. All data is managed locally within the browser.
+Zenith Dashboard has no server and collects no data. Settings stay in your browser; widgets you add (weather, RSS, sports) contact only their own service. See [PRIVACY.md](PRIVACY.md) for details.
 
 ## Built With
 - Node.js & Express (API Backends)
