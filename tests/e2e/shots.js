@@ -1,0 +1,42 @@
+const puppeteer = require('puppeteer-core');
+const fs = require('fs');
+const EXT = '/tmp/zenith-pkg';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  const profile = fs.mkdtempSync('/tmp/zenith-profile-');
+  const b = await puppeteer.launch({ executablePath: process.argv[2], headless: true, userDataDir: profile,
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, '--window-size=1440,900', '--no-first-run'] });
+  const p = await b.newPage();
+  const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type()==='error') errs.push(m.text()); });
+  await p.setViewport({ width: 1440, height: 900 });
+  await p.goto('chrome://newtab'); await sleep(1800);
+  await p.screenshot({ path: '/tmp/zenith-test/r1-default.png' });
+  await p.evaluate(() => new Promise(r => chrome.storage.local.get('workspaceState', ({ workspaceState: s }) => {
+    s.theme.userName = 'Alex';
+    const mk = (o) => Object.assign({ dockMode:'floating', tint:'#ffffff', blur:16, radius:22, depth:2, scroll:'enable', iconSize:48, fontSize:14, width:300, height:200, shortcuts:[] }, o);
+    s.cards.push(mk({ id:'c-count', type:'countdown', title:'Countdown', eventName:'New Year', eventDate:'2027-01-01T00:00', left:'40px', top:'260px' }));
+    s.cards.push(mk({ id:'c-count2', type:'countdown', title:'Launch', eventName:'Store review', eventDate:'2026-12-09T09:00', accent:'coral', left:'380px', top:'260px' }));
+    s.cards.push(mk({ id:'c-rss', type:'rss', title:'BBC News', rssUrl:'https://feeds.bbci.co.uk/news/rss.xml', left:'760px', top:'20px' }));
+    s.cards.push(mk({ id:'c-sports', type:'sports', title:'NBA', sportsLeague:'nba', left:'760px', top:'300px' }));
+    s.cards.push(mk({ id:'c-notes', type:'shortcuts', title:'Dev', accent:'sky', size:'w', shortcuts:[{name:'GitHub',url:'https://github.com'},{name:'MDN',url:'https://developer.mozilla.org'},{name:'Stack Overflow',url:'https://stackoverflow.com'}], left:'40px', top:'480px' }));
+    chrome.storage.local.set({ workspaceState: s }, r);
+  })));
+  await p.reload(); await sleep(5000);
+  await p.screenshot({ path: '/tmp/zenith-test/r2-grid.png' });
+  await p.click('#search-engine-btn'); await sleep(300);
+  await p.screenshot({ path: '/tmp/zenith-test/r3-menu.png' });
+  await p.keyboard.press('Escape');
+  await p.click('#c-count .settings-trigger'); await sleep(500);
+  await p.screenshot({ path: '/tmp/zenith-test/r4-sidebar.png' });
+  await p.click('#btn-close-sidebar'); await sleep(300);
+  await p.click('.layout-option[data-layout="free"]'); await sleep(1500);
+  await p.screenshot({ path: '/tmp/zenith-test/r5-free.png' });
+  await p.click('#btn-trigger-global-settings'); await sleep(400);
+  await p.screenshot({ path: '/tmp/zenith-test/r6-settings.png' });
+  await p.keyboard.press('Escape'); await sleep(200);
+  await p.click('.layout-option[data-layout="grid"]'); await sleep(300);
+  await p.setViewport({ width: 800, height: 900 }); await sleep(800);
+  await p.screenshot({ path: '/tmp/zenith-test/r7-narrow.png' });
+  console.log('errors:', JSON.stringify(errs));
+  await b.close(); fs.rmSync(profile, { recursive: true, force: true });
+})().catch(e => { console.error(e); process.exit(1); });
